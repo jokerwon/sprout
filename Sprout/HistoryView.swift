@@ -105,6 +105,10 @@ struct DetailView: View {
                         if let end = log.end { LabeledContent("结束", value: end.label("yyyy年M月d日 HH:mm")) }
                         if !log.detail.isEmpty && log.kind != .stool { LabeledContent("补充", value: log.detail) }
                         if !log.note.isEmpty { LabeledContent("备注", value: log.note) }
+                        if let revision = store.book.sync.confirmed[id] {
+                            LabeledContent("记录人", value: revision.createdBy)
+                            LabeledContent("上次修改", value: revision.updatedBy)
+                        }
                         if showHistory {
                             Divider()
                             NavigationLink { HistoryView(category: log.kind.category) } label: {
@@ -118,9 +122,15 @@ struct DetailView: View {
                 }.padding(20)
             }.background(Color.paper).navigationTitle(log.kind.rawValue + "详情").navigationBarTitleDisplayMode(.inline)
                 .sheet(isPresented: $editing) { LogEditor(kind: log.kind, original: log, copy: copy) }
-                .confirmationDialog("删除 \(log.date.day) \(log.date.time) 的\(log.kind.rawValue)记录？", isPresented: $delete, titleVisibility: .visible) {
+                .confirmationDialog("删除 \(log.date.day) \(log.date.time) 的\(log.kind.rawValue)记录？\(store.book.sync.active ? "同步后所有家庭成员都将看不到此记录。" : "")", isPresented: $delete, titleVisibility: .visible) {
                     Button("确认删除", role: .destructive) {
-                        do { try store.save { $0.logs.removeAll { $0.id == id } }; dismiss(); store.notice = "已删除" }
+                        do {
+                            try store.save { book in
+                                guard book.canChange(id) else { throw CocoaError(.fileWriteUnknown) }
+                                book.delete(id)
+                            }
+                            dismiss(); store.notice = "已删除"
+                        }
                         catch { failed = true }
                     }
                     Button("取消", role: .cancel) {}

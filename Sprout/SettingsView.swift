@@ -29,10 +29,20 @@ struct SettingsView: View {
                 }
             }
             Section {
+                NavigationLink { FamilyView() } label: {
+                    Label("家庭共享", systemImage: "person.2.fill")
+                }
+            } footer: {
+                Text(store.book.sync.inactive == true ? "共享已停止，本机副本仍可查看。" : store.book.sync.active ? store.book.syncStatus : "邀请家人一起记录，或使用邀请码加入家庭。")
+            }
+            Section {
                 Button("导出 CSV 表格") { json = false; confirmExport = true }
                 Button("导出 JSON 文件") { json = true; confirmExport = true }
             } header: { Text("本机记录 · \(store.book.logs.count) 条") }
-            footer: { Text("导出的文件包含宝宝的个人信息，请妥善保管。") }
+            footer: {
+                Text("导出的文件包含宝宝的个人信息，请妥善保管。")
+                if store.book.sync.familyID != nil { Text(store.book.syncStatus) }
+            }
             Section { Button("隐私与使用说明") { privacy = true } }
             Section { Button("删除全部本机数据", role: .destructive) { confirmErase = true } }
         }.scrollContentBackground(.hidden).background(Color.paper).navigationTitle("设置")
@@ -45,11 +55,18 @@ struct SettingsView: View {
             .alert("删除后无法恢复", isPresented: $erase) {
                 Button("取消", role: .cancel) {}
                 Button("确认删除", role: .destructive) {
-                    do { try store.save { $0 = Journal() }; store.notice = nil } catch { failed = true }
+                    do {
+                        try store.save { $0 = Journal() }
+                        store.resetStart()
+                        store.accountAuthenticated = false
+                        store.accountName = nil
+                        store.notice = nil
+                        store.syncMessage = ""
+                    } catch { failed = true }
                 }
-            } message: { Text("不会删除已另存到其他位置的文件。") }
+            } message: { Text("会清除此设备上所有空间的档案、记录、未同步修改和登录信息。不会退出家庭、删除云端数据或已导出的文件。") }
             .saveAlert($failed)
-            .confirmationDialog("将导出宝宝档案和 \(store.book.logs.count) 条记录。文件未加密，是否继续？", isPresented: $confirmExport, titleVisibility: .visible) {
+            .confirmationDialog("将导出宝宝档案和 \(store.book.logs.count) 条记录。\(store.book.outbox.isEmpty ? "" : store.book.syncStatus)文件未加密，是否继续？", isPresented: $confirmExport, titleVisibility: .visible) {
                 Button("确认导出") {
                     do { document = try ExportFile(book: store.book, json: json); exporting = true }
                     catch { exportError = true }
@@ -79,11 +96,7 @@ struct ExportFile: FileDocument {
     init(book: Journal, json: Bool) throws {
         let date = Date.now
         if json {
-            struct Archive: Encodable { let exportedAt: Date; let journal: Journal }
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            data = try encoder.encode(Archive(exportedAt: date, journal: book))
+            data = try book.exportJSON(at: date)
         } else {
             func escape(_ value: String) -> String {
                 let first = value.trimmingCharacters(in: .whitespacesAndNewlines).first

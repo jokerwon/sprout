@@ -29,6 +29,18 @@ enum LogKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum FamilyKind: String, Codable, Equatable {
+    case personal, shared
+}
+
+struct Child: Decodable, Equatable {
+    var id: String
+    var nickname: String
+    var birthDate: Date
+
+    var profile: BabyProfile { BabyProfile(nickname: nickname, birthDate: birthDate) }
+}
+
 func minutesText(_ minutes: Int) -> String {
     if minutes < 60 { return "\(minutes) 分钟" }
     return "\(minutes / 60) 小时" + (minutes % 60 == 0 ? "" : " \(minutes % 60) 分")
@@ -81,24 +93,98 @@ struct CareLog: Codable, Identifiable, Equatable {
     func matches(_ interval: DateInterval) -> Bool {
         date < interval.end && (kind == .sleep ? moment > interval.start : date >= interval.start)
     }
-    func sleepSeconds(in interval: DateInterval) -> TimeInterval {
-        guard kind == .sleep, let end else { return 0 }
-        return max(0, min(end, interval.end).timeIntervalSince(max(date, interval.start)))
-    }
+}
+
+struct SleepTimer: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var start: Date
+    var end: Date?
+    var startedAt = Date.now
+    var endedAt: Date?
+    var startedBy: String?
+    var endedBy: String?
+    var revision = 0
 }
 
 struct Journal: Codable {
+    private enum CodingKeys: String, CodingKey { case profile, logs, timers, outbox, conflicts, sync, otherSpaces, version }
     var profile: BabyProfile?
     var logs: [CareLog] = []
-    var timer: Date?
-    var version = 1
+    var timers: [SleepTimer] = []
+    var outbox: [SyncOperation] = []
+    var conflicts: [SyncConflict] = []
+    var sync = SyncMetadata()
+    var otherSpaces: [String: CloudJournal] = [:]
+    var version = 2
 
+    var sleepTimer: SleepTimer? { timers.first { $0.endedAt == nil } }
+    var timer: Date? { sleepTimer?.start }
+
+    init(profile: BabyProfile? = nil, logs: [CareLog] = [], sleepTimer: SleepTimer? = nil) {
+        self.profile = profile
+        self.logs = logs
+        if let sleepTimer { timers = [sleepTimer] }
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let source = try c.decode(Int.self, forKey: .version)
+        guard source == 1 || source == 2 else { throw CocoaError(.fileReadCorruptFile) }
+        version = source
+        profile = try c.decodeIfPresent(BabyProfile.self, forKey: .profile)
+        logs = try c.decode([CareLog].self, forKey: .logs)
+        timers = try c.decodeIfPresent([SleepTimer].self, forKey: .timers) ?? []
+        if source == 1, timers.isEmpty {
+            enum LegacyKey: CodingKey { case timer }
+            let legacy = try decoder.container(keyedBy: LegacyKey.self)
+            if let start = try legacy.decodeIfPresent(Date.self, forKey: .timer) {
+                timers = [SleepTimer(start: start, startedAt: start)]
+            }
+        }
+        outbox = try c.decodeIfPresent([SyncOperation].self, forKey: .outbox) ?? []
+        conflicts = try c.decodeIfPresent([SyncConflict].self, forKey: .conflicts) ?? []
+        sync = try c.decodeIfPresent(SyncMetadata.self, forKey: .sync) ?? SyncMetadata()
         otherSpaces = try c.decodeIfPresent([String: CloudJournal].self, forKey: .otherSpaces) ?? [:]
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(profile, forKey: .profile)
+        try c.encode(logs, forKey: .logs)
+        try c.encode(timers, forKey: .timers)
+        try c.encode(outbox, forKey: .outbox)
+        try c.encode(conflicts, forKey: .conflicts)
+        try c.encode(sync, forKey: .sync)
         if !otherSpaces.isEmpty { try c.encode(otherSpaces, forKey: .otherSpaces) }
+        try c.encode(2, forKey: .version)
+    }
+
+    var syncStatus: String { "本机快照：\(outbox.count) 项未同步，\(conflicts.count) 项待核对。" }
+
+    func exportJSON(at date: Date) throws -> Data {
+        struct Snapshot: Encodable {
+            let profile: BabyProfile?
+            let logs: [CareLog]
+            let timer: Date?
+            let version: Int
+        }
+        struct Archive: Encodable { let exportedAt: Date; let journal: Snapshot }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let snapshot = Snapshot(profile: profile, logs: logs, timer: timer, version: version)
+        return try encoder.encode(Archive(exportedAt: date, journal: snapshot))
+    }
+
     mutating func put(_ log: CareLog) {
-        logs.removeAll { $0.id == log.id }
-        logs.insert(log, at: 0)
-        logs.sort { $0.moment > $1.moment }
+        guard canChange(log.id) else { return }
+        if let index = timers.firstIndex(where: { $0.id == log.id }) {
+            timers[index].start = log.date
+            timers[index].end = log.end
+            commit(log.id, Item(log: log, timer: timers[index]))
+        } else {
+            commit(log.id, Item(log: log))
+        }
     }
 }
 
@@ -106,10 +192,18 @@ struct Journal: Codable {
     private(set) var book = Journal()
     private(set) var unreadable = false
     var notice: String?
-    private let file = URL.applicationSupportDirectory.appending(path: "Meadow/journal.json")
+    var syncing = false
+    var syncMessage = ""
+    var recoveryCode: String?
+    var accountAuthenticated = false
+    var accountName: String?
+    private(set) var startChosen: Bool
+    var hasChosenStart: Bool { startChosen }
+    private let file: URL
     private var preview = false
 
-    init() {
+    init(file: URL = URL.applicationSupportDirectory.appending(path: "Meadow/journal.json")) {
+        self.file = file
         self.startChosen = UserDefaults.standard.bool(forKey: "SproutStartChosen")
         #if DEBUG
         if CommandLine.arguments.contains("-demo") {
@@ -123,9 +217,15 @@ struct Journal: Codable {
 
     func load() {
         do {
-            book = try JSONDecoder().decode(Journal.self, from: Data(contentsOf: file))
-            unreadable = book.version != 1
-        } catch CocoaError.fileReadNoSuchFile {
+            let data: Data
+            do { data = try Data(contentsOf: file) }
+            catch CocoaError.fileReadNoSuchFile { unreadable = false; return }
+            var loaded = try JSONDecoder().decode(Journal.self, from: data)
+            if loaded.version == 1 {
+                loaded.version = 2
+                try persist(loaded)
+            }
+            book = loaded
             unreadable = false
         } catch { unreadable = true }
     }
@@ -141,10 +241,15 @@ struct Journal: Codable {
     }
 
     // ponytail: 单宝宝日志整体原子写入；大数据量下保存出现卡顿再改用增量存储。
-    func save(_ change: (inout Journal) -> Void) throws {
+    func save(_ change: (inout Journal) throws -> Void) throws {
         guard !unreadable else { throw CocoaError(.fileReadCorruptFile) }
         var next = book
-        change(&next)
+        try change(&next)
+        try persist(next)
+        book = next
+    }
+
+    private func persist(_ next: Journal) throws {
         if !preview {
             var folder = file.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -153,7 +258,6 @@ struct Journal: Codable {
             try folder.setResourceValues(values)
             try JSONEncoder().encode(next).write(to: file, options: [.atomic, .completeFileProtection])
         }
-        book = next
     }
 }
 

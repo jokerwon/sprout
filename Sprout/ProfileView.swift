@@ -55,13 +55,17 @@ struct ProfileView: View {
                                 Button { showPrivacy = true } label: {
                                     HStack(alignment: .top, spacing: 9) {
                                         Image(systemName: "lock.fill").foregroundStyle(Color.leaf)
-                                        Text("无需注册，记录只保存在本机。\n稚芽只记录事实，不做医疗判断。")
+                                        Text("个人模式无需注册，记录保存在本机。\n稚芽只记录事实，不做医疗判断。")
                                             .multilineTextAlignment(.leading).lineSpacing(4)
                                         Spacer(); Chevron()
                                     }.font(.footnote).foregroundStyle(Color.sub).frame(minHeight: 44).contentShape(Rectangle())
                                 }.buttonStyle(Press()).accessibilityHint("查看隐私说明")
                             }
                             Button { save() } label: { Text(profile == nil ? "开始记录" : "保存修改").primaryAction() }.buttonStyle(Press())
+                            if profile == nil {
+                                NavigationLink("已有家庭？加入或登录") { FamilyView().toolbar(.visible, for: .navigationBar) }
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                            }
                         }.padding(.horizontal, 24).padding(.vertical, 28)
                     }
                 }.ignoresSafeArea(edges: profile == nil ? .top : []).scrollDismissesKeyboard(.interactively)
@@ -93,7 +97,8 @@ struct PrivacyView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("本机保存") { Text("无需账号或网络。稚芽不主动上传记录，不含广告和第三方追踪。卸载应用可能导致数据丢失。") }
+                Section("个人模式") { Text("无需账号或网络。卸载应用可能导致本机数据丢失。") }
+                Section("家庭共享") { Text("主动开启后，档案和照护记录会发送到你选择的服务。请只使用可信服务。成员可以查看、编辑和删除共享记录。退出、移除成员或关闭共享不会抹除其他设备已有的副本。") }
                 Section("只记事实") { Text("没有记录不代表没有发生。稚芽不提供诊断、健康评分或喂养建议。") }
                 Section("由你决定") { Text("可在设置中导出或清除记录。已另存的文件需要自行保管和删除。") }
             }.scrollContentBackground(.hidden).background(Color.paper).navigationTitle("隐私与使用说明")

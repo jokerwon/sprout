@@ -26,17 +26,26 @@ struct StatsView: View {
                     }
                 }
                 section("睡眠") {
-                    let seconds = sleep.reduce(0) { $0 + $1.sleepSeconds(in: interval) }
-                    let starts = sleep.filter { $0.date >= interval.start }.count
-                    row(.sleep, "总时长", sleep.isEmpty ? nil : minutesText(Int(seconds / 60)) + " · \(starts) 次")
-                    if !sleep.isEmpty {
+                    let disputed = store.book.disputedSleepIDs
+                    let eligible = sleep.filter { !disputed.contains($0.id) }
+                    let seconds = SleepStats.totalSeconds(eligible, in: interval)
+                    let starts = SleepStats.sleepCount(eligible, in: interval)
+                    row(.sleep, "总时长", eligible.isEmpty ? nil : minutesText(Int(seconds / 60)) + " · \(starts) 次")
+                    if eligible.count != sleep.count { Text("有待核对的计时，未计入统计。").font(.footnote) }
+                    let overlaps = eligible.overlappingIDs
+                    if !overlaps.isEmpty {
+                        Divider()
+                        Text("有 \(overlaps.count) 条睡眠记录时间重叠，重叠时段未计入统计。")
+                            .font(.footnote).foregroundStyle(Color.sub).padding(.vertical, 6)
+                    }
+                    if !eligible.isEmpty {
                         Divider()
                         DisclosureGroup("每天睡了多久") {
-                            let daily = dailySleep(sleep, in: interval)
+                            let daily = SleepStats.dailySeconds(eligible, in: interval)
                             ForEach(daily.keys.sorted(by: >), id: \.self) { date in
                                 LabeledContent(date.label("M月d日"), value: minutesText(daily[date]! / 60)).padding(.vertical, 6)
                             }
-                            Text("跨夜按天拆分，次数只算在开始那天。未列出的日期未记录。")
+                            Text("跨夜按天拆分，次数只算在开始那天。重叠时段未计入。未列出的日期未记录。")
                                 .font(.footnote).foregroundStyle(Color.sub)
                         }.font(.subheadline).padding(.vertical, 10)
                     }
@@ -102,21 +111,5 @@ struct StatsView: View {
                 Spacer(); Button("去记录") { compose = kind }.frame(minHeight: 44)
             }.font(.subheadline)
         }
-    }
-
-    private func dailySleep(_ logs: [CareLog], in interval: DateInterval) -> [Date: Int] {
-        var result = [Date: Int]()
-        for log in logs {
-            var cal = Calendar(identifier: .gregorian)
-            cal.timeZone = TimeZone(identifier: log.timeZone) ?? .current
-            var start = max(log.date, interval.start)
-            let end = min(log.moment, interval.end)
-            while start < end {
-                let day = cal.dateInterval(of: .day, for: start)!
-                result[day.start, default: 0] += Int(min(day.end, end).timeIntervalSince(start))
-                start = day.end
-            }
-        }
-        return result
     }
 }

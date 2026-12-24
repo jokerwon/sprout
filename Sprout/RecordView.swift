@@ -20,6 +20,12 @@ struct RecordView: View {
                         MeadowHeader(profile: profile, now: now)
                             .frame(height: geo.safeAreaInsets.top + 139)
                         VStack(alignment: .leading, spacing: 22) {
+                            if store.book.sync.familyID != nil {
+                                NavigationLink { FamilyView() } label: {
+                                    Label(store.book.sync.inactive == true ? "共享已停止 · 查看本机副本" : store.book.syncStatus,
+                                          systemImage: "person.2.fill").font(.footnote)
+                                }
+                            }
                             LatestPage(now: now)
                             if let start = store.book.timer {
                                 Button { compose = .sleep } label: {
