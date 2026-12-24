@@ -93,6 +93,8 @@ struct Journal: Codable {
     var timer: Date?
     var version = 1
 
+        otherSpaces = try c.decodeIfPresent([String: CloudJournal].self, forKey: .otherSpaces) ?? [:]
+        if !otherSpaces.isEmpty { try c.encode(otherSpaces, forKey: .otherSpaces) }
     mutating func put(_ log: CareLog) {
         logs.removeAll { $0.id == log.id }
         logs.insert(log, at: 0)
@@ -108,6 +110,7 @@ struct Journal: Codable {
     private var preview = false
 
     init() {
+        self.startChosen = UserDefaults.standard.bool(forKey: "SproutStartChosen")
         #if DEBUG
         if CommandLine.arguments.contains("-demo") {
             preview = true
@@ -125,6 +128,16 @@ struct Journal: Codable {
         } catch CocoaError.fileReadNoSuchFile {
             unreadable = false
         } catch { unreadable = true }
+    }
+
+    func completeStart() {
+        startChosen = true
+        UserDefaults.standard.set(true, forKey: "SproutStartChosen")
+    }
+
+    func resetStart() {
+        startChosen = false
+        UserDefaults.standard.removeObject(forKey: "SproutStartChosen")
     }
 
     // ponytail: 单宝宝日志整体原子写入；大数据量下保存出现卡顿再改用增量存储。
