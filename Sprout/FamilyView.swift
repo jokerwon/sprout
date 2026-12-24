@@ -1,3 +1,19 @@
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+
+private struct PersonalArchiveView: View {
+    let personal: PersonalJournal
+    @State private var document: ExportFile?
+    @State private var exporting = false
+    @State private var failed = false
+    var body: some View {
+        List {
+            Section("本机副本") {
+                if let profile = personal.profile { Text(profile.nickname) }
+                if let timer = personal.timers.first(where: { $0.endedAt == nil }) {
+                    Text("原计时开始于 \(timer.start.label("yyyy-MM-dd HH:mm"))")
+                }
                 Text("这份档案与当前空间的记录分开保存。导出文件未加密，请妥善保存。")
     @State private var families: [FamilyChoice] = []
     @State private var accountFlow: AccountFlow?
