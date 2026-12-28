@@ -1,5 +1,5 @@
 {
-  "name": "sprout-sync-service",
+  "name": "sprout",
   "private": true,
   "type": "module",
   "scripts": {

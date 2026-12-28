@@ -1,13 +1,16 @@
 name: sprout
 
 services:
-  sprout-sync:
+  sprout:
     image: ${IMAGE_REPOSITORY:?set IMAGE_REPOSITORY}:${SPROUT_VERSION:?set SPROUT_VERSION}
     restart: unless-stopped
     environment:
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
       SPROUT_HOST: 0.0.0.0
       SPROUT_PORT: 8787
+    depends_on:
+      postgres:
+        condition: service_healthy
     expose:
       - "8787"
     networks:
@@ -19,14 +22,34 @@ services:
       start_period: 15s
       retries: 6
 
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
   caddy:
     image: ${CADDY_IMAGE:-caddy:2.10.2-alpine}
     restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS to the public domain}
     depends_on:
-      sprout-sync:
+      sprout:
         condition: service_healthy
     ports:
       - "80:80"
+      - "443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -40,3 +63,4 @@ networks:
 volumes:
   caddy_data:
   caddy_config:
+  postgres_data:

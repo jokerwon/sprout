@@ -9,68 +9,29 @@ compose() {
   docker compose --env-file .env "$@"
 }
 
-previous_version=$(sed -n 's/^SPROUT_VERSION=//p' .env 2>/dev/null | head -n 1 || true)
-SPROUT_VERSION="$SPROUT_VERSION" compose config -q
-SPROUT_VERSION="$SPROUT_VERSION" compose pull sprout-sync
-SPROUT_VERSION="$SPROUT_VERSION" compose up -d sprout-sync
+previous_version=$(sed -n 's/^SPROUT_VERSION=//p' .env)
+compose config -q
+compose pull sprout
 
-container_id=$(SPROUT_VERSION="$SPROUT_VERSION" compose ps -q sprout-sync)
-healthy=false
-for _ in $(seq 1 30); do
-  status=$(docker inspect --format '{{.State.Health.Status}}' "$container_id" 2>/dev/null || true)
-  if [ "$status" = healthy ]; then
-    healthy=true
-    break
-  fi
-  if [ "$status" = unhealthy ]; then
-    break
-  fi
-  sleep 2
-done
-
-if [ "$healthy" != true ]; then
-  echo "sprout-sync health check failed for $SPROUT_VERSION" >&2
+if ! compose up --wait --wait-timeout 90 --no-deps --pull never sprout; then
+  echo "sprout failed to start or become healthy: $SPROUT_VERSION" >&2
   if [ -z "$previous_version" ] || [ "$previous_version" = "$SPROUT_VERSION" ]; then
-    echo "no previous sprout-sync version is available for rollback" >&2
-    exit 1
+    echo "no previous sprout version is available for rollback" >&2
+  elif ! SPROUT_VERSION="$previous_version" compose pull sprout; then
+    echo "failed to pull rollback image: $previous_version" >&2
+  elif ! SPROUT_VERSION="$previous_version" compose up --pull never --wait --wait-timeout 90 --no-deps sprout; then
+    echo "rollback failed: $previous_version" >&2
   fi
-
-  echo "rolling back sprout-sync to $previous_version" >&2
-  if ! SPROUT_VERSION="$previous_version" compose pull sprout-sync; then
-    echo "failed to pull rollback image $previous_version" >&2
-    exit 1
-  fi
-  if ! SPROUT_VERSION="$previous_version" compose up -d sprout-sync; then
-    echo "failed to start rollback image $previous_version" >&2
-    exit 1
-  fi
-
-  rollback_id=$(SPROUT_VERSION="$previous_version" compose ps -q sprout-sync)
-  rollback_healthy=false
-  for _ in $(seq 1 30); do
-    rollback_status=$(docker inspect --format '{{.State.Health.Status}}' "$rollback_id" 2>/dev/null || true)
-    if [ "$rollback_status" = healthy ]; then
-      rollback_healthy=true
-      break
-    fi
-    if [ "$rollback_status" = unhealthy ]; then
-      break
-    fi
-    sleep 2
-  done
-  if [ "$rollback_healthy" != true ]; then
-    echo "rollback health check failed for $previous_version" >&2
-    exit 1
-  fi
-  echo "rollback completed: $previous_version" >&2
   exit 1
 fi
 
-if grep -q '^SPROUT_VERSION=' .env 2>/dev/null; then
-  sed "s/^SPROUT_VERSION=.*/SPROUT_VERSION=$SPROUT_VERSION/" .env > .env.next
-else
-  cat .env > .env.next
-  printf '\nSPROUT_VERSION=%s\n' "$SPROUT_VERSION" >> .env.next
-fi
-mv .env.next .env
+# Record the healthy app even if the separate Caddy startup fails.
+next_env=$(mktemp .env.XXXXXX)
+trap 'rm -f "$next_env"' 0
+sed '/^SPROUT_VERSION=/d' .env > "$next_env"
+printf 'SPROUT_VERSION=%s\n' "$SPROUT_VERSION" >> "$next_env"
+mv "$next_env" .env
+trap - 0
+
+compose up --wait --wait-timeout 30 --no-deps caddy
 compose ps

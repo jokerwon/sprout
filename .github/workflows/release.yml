@@ -1,6 +1,7 @@
 name: Release
 
 on:
+  workflow_dispatch:
   push:
     tags:
       - "v*"
@@ -11,7 +12,7 @@ permissions:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ghcr.io/${{ github.repository }}/sprout-sync
+  IMAGE_NAME: ghcr.io/${{ github.repository }}
 
 jobs:
   release:
@@ -69,11 +70,15 @@ jobs:
           VERSION: ${{ github.ref_name }}
           SHA: ${{ github.sha }}
         run: |
-          docker build --tag "$IMAGE:$VERSION" --tag "$IMAGE:$SHA" .
-          docker push "$IMAGE:$VERSION"
+          docker build --tag "$IMAGE:$SHA" .
           docker push "$IMAGE:$SHA"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            docker tag "$IMAGE:$SHA" "$IMAGE:$VERSION"
+            docker push "$IMAGE:$VERSION"
+          fi
 
       - name: Prepare SSH
+        if: github.event_name == 'push'
         env:
           SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
           KNOWN_HOSTS: ${{ secrets.PROD_KNOWN_HOSTS }}
@@ -84,52 +89,22 @@ jobs:
           install -m 600 /dev/null "$RUNNER_TEMP/ssh/known_hosts"
           printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/ssh/known_hosts"
 
-      - name: Copy deployment files
-        env:
-          PROD_HOST: ${{ secrets.PROD_HOST }}
-          PROD_USER: ${{ secrets.PROD_USER }}
-          PROD_DEPLOY_PATH: ${{ secrets.PROD_DEPLOY_PATH }}
-        run: |
-          ssh -i "$RUNNER_TEMP/ssh/deploy_key" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" "$PROD_USER@$PROD_HOST" "mkdir -p '$PROD_DEPLOY_PATH'"
-          scp -i "$RUNNER_TEMP/ssh/deploy_key" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" \
-            deploy/compose.yml deploy/Caddyfile deploy/deploy.sh \
-            "$PROD_USER@$PROD_HOST:$PROD_DEPLOY_PATH/"
-          ssh -i "$RUNNER_TEMP/ssh/deploy_key" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" \
-            "$PROD_USER@$PROD_HOST" "chmod 700 '$PROD_DEPLOY_PATH/deploy.sh'"
-
       - name: Deploy tagged image
+        if: github.event_name == 'push'
         env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PROD_HOST: ${{ secrets.PROD_HOST }}
           PROD_USER: ${{ secrets.PROD_USER }}
           PROD_DEPLOY_PATH: ${{ secrets.PROD_DEPLOY_PATH }}
           VERSION: ${{ github.sha }}
-          GHCR_USER: ${{ github.actor }}
         run: |
-          printf '%s' "$GHCR_USER" | base64 | tr -d '\n' > "$RUNNER_TEMP/ghcr-user.b64"
-          printf '%s' "$VERSION" | base64 | tr -d '\n' > "$RUNNER_TEMP/version.b64"
-          printf '%s' "$PROD_DEPLOY_PATH" | base64 | tr -d '\n' > "$RUNNER_TEMP/deploy-path.b64"
-          GHCR_USER_B64=$(cat "$RUNNER_TEMP/ghcr-user.b64")
-          VERSION_B64=$(cat "$RUNNER_TEMP/version.b64")
-          DEPLOY_PATH_B64=$(cat "$RUNNER_TEMP/deploy-path.b64")
-          cat > "$RUNNER_TEMP/deploy-remote.sh" <<'REMOTE_SCRIPT'
-          set -eu
-          cleanup() {
-            rc=$?
-            unset GHCR_TOKEN
-            docker logout ghcr.io >/dev/null 2>&1 || true
-            exit "$rc"
-          }
-          trap cleanup EXIT
-
-          ghcr_user=$(printf '%s' "$1" | base64 -d)
-          version=$(printf '%s' "$2" | base64 -d)
-          deploy_path=$(printf '%s' "$3" | base64 -d)
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$ghcr_user" --password-stdin >/dev/null
-          SPROUT_VERSION="$version" DEPLOY_DIR="$deploy_path" "$deploy_path/deploy.sh"
-          REMOTE_SCRIPT
-          {
-            printf '%s\n' "$GHCR_TOKEN"
-            cat "$RUNNER_TEMP/deploy-remote.sh"
-          } | ssh -i "$RUNNER_TEMP/ssh/deploy_key" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" \
-            "$PROD_USER@$PROD_HOST" "IFS= read -r GHCR_TOKEN && export GHCR_TOKEN && exec bash -s -- '$GHCR_USER_B64' '$VERSION_B64' '$DEPLOY_PATH_B64'"
+          : "${PROD_HOST:?}" "${PROD_USER:?}" "${PROD_DEPLOY_PATH:?}"
+          if [[ ! "$PROD_DEPLOY_PATH" =~ ^/[a-zA-Z0-9_./-]+$ ]]; then
+            echo 'PROD_DEPLOY_PATH must be a simple absolute path, e.g. /opt/sprout' >&2
+            exit 1
+          fi
+          target="$PROD_USER@$PROD_HOST"
+          ssh_opts=(-o BatchMode=yes -o StrictHostKeyChecking=yes
+                    -i "$RUNNER_TEMP/ssh/deploy_key" -o "UserKnownHostsFile=$RUNNER_TEMP/ssh/known_hosts")
+          ssh "${ssh_opts[@]}" "$target" "mkdir -p -- '$PROD_DEPLOY_PATH'"
+          scp "${ssh_opts[@]}" deploy/compose.yml deploy/Caddyfile deploy/deploy.sh "$target:$PROD_DEPLOY_PATH/"
+          ssh "${ssh_opts[@]}" "$target" "cd '$PROD_DEPLOY_PATH' && SPROUT_VERSION='$VERSION' DEPLOY_DIR='$PROD_DEPLOY_PATH' sh ./deploy.sh"
