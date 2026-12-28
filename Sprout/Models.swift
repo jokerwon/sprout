@@ -159,7 +159,7 @@ struct Journal: Codable {
         try c.encode(2, forKey: .version)
     }
 
-    var syncStatus: String { "本机快照：\(outbox.count) 项未同步，\(conflicts.count) 项待核对。" }
+    var syncStatus: String { "\(outbox.count) 项未同步，\(conflicts.count) 项待核对。" }
 
     func exportJSON(at date: Date) throws -> Data {
         struct Snapshot: Encodable {
@@ -194,9 +194,28 @@ struct Journal: Codable {
     var notice: String?
     var syncing = false
     var syncMessage = ""
-    var recoveryCode: String?
-    var accountAuthenticated = false
-    var accountName: String?
+    var invitation: String?
+    var accountName: String? {
+        book.sync.accountToken != nil || book.sync.token != nil ? book.sync.memberID : nil
+    }
+    var needsLogin: Bool { book.sync.active && book.sync.token == nil }
+    var syncSummary: String {
+        if book.sync.inactive == true { return book.sync.stopReason ?? "共享已停止 · 本机副本" }
+        guard book.sync.active else { return "仅保存在本机" }
+        if needsLogin { return book.sync.loginExpired == true ? "登录已过期，点此重新登录" : "同步已暂停，点此登录" }
+        if !book.conflicts.isEmpty { return "\(book.conflicts.count) 项记录需要核对" }
+        if syncing { return "正在同步…" }
+        if !book.outbox.isEmpty { return "\(book.outbox.count) 项修改等待同步" }
+        return syncMessage.isEmpty ? "等待同步" : syncMessage
+    }
+
+    func eraseDevice() throws {
+        try save { $0 = Journal() }
+        resetStart()
+        invitation = nil
+        notice = nil
+        syncMessage = ""
+    }
     private(set) var startChosen: Bool
     var hasChosenStart: Bool { startChosen }
     private let file: URL

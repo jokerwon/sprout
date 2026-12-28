@@ -156,6 +156,7 @@
 			baseConfigurationReference = 100000000000000000000016 /* Sprout.xcconfig */;
 			buildSettings = {
 				DEVELOPMENT_TEAM = 4WAWH2ZWQW;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 			};
 			name = Debug;
 		};
@@ -164,6 +165,7 @@
 			baseConfigurationReference = 100000000000000000000016 /* Sprout.xcconfig */;
 			buildSettings = {
 				DEVELOPMENT_TEAM = 4WAWH2ZWQW;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 			};
 			name = Release;
 		};

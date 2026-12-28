@@ -1,8 +1,9 @@
 import Foundation
 
 extension Journal {
-    mutating func stopSharing() {
+    mutating func stopSharing(_ reason: String = "家庭已关闭或你已被移除") {
         sync.inactive = true
+        sync.stopReason = reason
         sync.token = nil
     }
 
@@ -30,35 +31,46 @@ extension Journal {
         let old = book.sync
         let user = old.memberID ?? account
         let url = old.endpoint ?? endpoint
-        let auth = ["create", "join", "login", "recover", "register"].contains(action)
-        if old.familyID != nil {
-            guard (auth ? action != "register" : old.active), account.isEmpty || user == account else {
-                throw FamilyError.invalidRequest("请使用原家庭账号。")
-            }
-            if ["create", "join"].contains(action), (!book.outbox.isEmpty || !book.conflicts.isEmpty) {
-                throw FamilyError.invalidRequest("请先完成当前家庭同步，再切换云端空间。")
-            }
-        } else {
-            guard auth else { throw FamilyError.invalidRequest("请先加入家庭。") }
-            guard book.outbox.isEmpty, book.conflicts.isEmpty else { throw FamilyError.invalidRequest("请先核对未处理的记录。") }
+        guard account.isEmpty || account == user, endpoint.isEmpty || endpoint == url else {
+            throw FamilyError.invalidRequest("请使用原账号和服务器。")
         }
+        let credential = ["create", "join", "login", "authenticate", "register", "recover"].contains(action)
+        let logout = action == "logout"
+        guard credential || logout || (old.active && old.token != nil) else { throw FamilyError.invalidRequest("请先登录。") }
+        if ["create", "join"].contains(action), old.active, !book.outbox.isEmpty || !book.conflicts.isEmpty {
+            throw FamilyError.invalidRequest("请先同步并核对当前档案的修改。")
+        }
+        if action == "create", book.profile == nil { throw FamilyError.invalidRequest("请先创建宝宝档案。") }
         let profile = book.profile
-        let service = FamilyService(endpoint: url, account: user, token: auth ? nil : old.token)
-        let request = FamilyRequest(action: action, account: user, password: auth ? password : nil,
-                                    family: action == "login" ? selectedFamily : (auth ? nil : old.familyID), invite: action == "join" ? invite : nil,
-                                    member: action == "remove" ? member : nil, profile: action == "create" ? profile : nil,
-                                    recovery: action == "recover" ? recovery : nil, personal: action == "create" ? personal : nil)
-        let reply = try await service.send(request)
-        guard book.sync.familyID == old.familyID, book.sync.token == old.token, book.profile == profile else {
+        let useSession = password.isEmpty && ["create", "join", "login", "authenticate", "logout"].contains(action)
+        let service = FamilyService(endpoint: url, account: user, token: credential || logout ? nil : old.token)
+        let request = FamilyRequest(action: action, accountToken: useSession ? old.accountToken : nil,
+                                    account: user, password: credential && !password.isEmpty ? password : nil,
+                                    token: logout ? old.token : nil,
+                                    family: action == "login" ? selectedFamily : (credential ? nil : old.familyID),
+                                    invite: action == "join" ? invite : nil, member: action == "remove" ? member : nil,
+                                    profile: action == "create" ? profile : nil, recovery: action == "recover" ? recovery : nil,
+                                    personal: action == "create" ? personal : nil)
+        let reply: FamilyReply
+        do { reply = try await service.send(request) }
+        catch FamilyError.unauthorized where (useSession || !credential) && !logout {
+            if book.sync == old { try expireLogin() }
+            throw FamilyError.unauthorized
+        }
+        guard book.sync == old, book.profile == profile else {
             throw FamilyError.invalidRequest("本机档案已变化，请重新登录。")
         }
         switch action {
-        case "register":
-            accountAuthenticated = true
-            accountName = user
-        case "login" where reply.family == nil:
-            accountAuthenticated = true
-            accountName = user
+        case "register", "authenticate":
+            try save {
+                $0.sync.memberID = user
+                $0.sync.endpoint = url
+                $0.sync.accountToken = reply.accountToken
+                $0.sync.loginExpired = nil
+            }
+        case "recover", "logout":
+            if old.memberID != nil { try expireLogin(expired: !logout) }
+        case "login" where reply.family == nil: break
         case "create", "join", "login":
             guard let family = reply.family else { throw FamilyError.invalidResponse }
             try save { journal in
@@ -85,6 +97,9 @@ extension Journal {
                 journal.profile = reply.resolvedProfile
                 journal.sync.familyID = family
                 journal.sync.memberID = user
+                journal.sync.accountToken = old.accountToken
+                journal.sync.loginExpired = nil
+                journal.sync.stopReason = nil
                 journal.sync.childID = reply.child?.id
                 journal.sync.familyKind = reply.resolvedFamilyKind
                 journal.sync.endpoint = url
@@ -94,17 +109,32 @@ extension Journal {
                 journal.sync.inactive = nil
                 if initialUpload { journal.queueHistory(family: family, author: user) }
             }
-            accountAuthenticated = true
-            accountName = user
-            syncMessage = "已连接家庭，正在同步本机记录。"
+            invitation = reply.invite
+            syncMessage = ""
+        case "invite": invitation = reply.invite
         case "leave", "close":
-            try save { $0.stopSharing() }
+            try save { $0.stopSharing(action == "leave" ? "已退出家庭" : old.familyKind == .personal ? "个人云端已关闭" : "家庭共享已关闭") }
+            invitation = nil
             syncMessage = "已停止共享。本机记录仍保留。"
         case "remove":
             try save { $0.sync.members?.removeAll { $0 == member } }
         default: break
         }
         return reply
+    }
+
+    private func expireLogin(expired: Bool = true) throws {
+        try save {
+            $0.sync.accountToken = nil
+            $0.sync.token = nil
+            $0.sync.loginExpired = expired
+            if $0.sync.familyID == nil {
+                $0.sync.memberID = nil
+                $0.sync.endpoint = nil
+            }
+        }
+        invitation = nil
+        syncMessage = ""
     }
 
     func syncNow() async {
@@ -120,13 +150,18 @@ extension Journal {
             if page.members != book.sync.members || page.owner != book.sync.owner {
                 try save { $0.sync.members = page.members; $0.sync.owner = page.owner }
             }
-            syncMessage = "上次同步：\(Date.now.day) \(Date.now.time)"
+            if let members = page.members, let previous = scope.members, members.contains(where: { !previous.contains($0) }) { invitation = nil }
+            syncMessage = "已同步 · \(Date.now.day) \(Date.now.time)"
         } catch is CancellationError {
             return
+        } catch FamilyError.unauthorized {
+            guard book.sync.token == token else { return }
+            do { try expireLogin() } catch { syncMessage = "登录已失效，无法保存状态。" }
         } catch FamilyError.revoked {
             guard book.sync.token == token else { return }
             do {
                 try save { $0.stopSharing() }
+                invitation = nil
                 syncMessage = "家庭已关闭或你已被移除。未同步修改仅保留在本机。"
             } catch { syncMessage = "已失去权限，本机未能保存状态。" }
         } catch {

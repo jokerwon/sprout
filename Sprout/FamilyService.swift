@@ -10,6 +10,7 @@ struct WireOp: Codable, Equatable {
 
 struct FamilyRequest: Encodable {
     var action: String
+    var accountToken: String? = nil
     var account: String = ""
     var password: String? = nil
     var token: String? = nil
@@ -36,6 +37,7 @@ struct FamilyChoice: Decodable, Identifiable, Equatable {
 }
 
 struct FamilyReply: Decodable {
+    var accountToken: String?
     var account: String?
     var token: String?
     var family: String?
@@ -119,8 +121,10 @@ final class FamilyService: SyncService {
         guard let endpoint else { throw FamilyError.invalidEndpoint }
         var outgoing = request
         if outgoing.account.isEmpty { outgoing.account = account }
-        if outgoing.token == nil { outgoing.token = token }
-        guard !outgoing.account.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        if ["pull", "push", "invite", "remove", "leave", "close"].contains(outgoing.action), outgoing.token == nil {
+            outgoing.token = token
+        }
+        guard outgoing.action == "previewInvite" || !outgoing.account.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw FamilyError.invalidRequest("请填写账号。")
         }
         if ["pull", "push"].contains(outgoing.action),
@@ -236,8 +240,16 @@ final class FamilyService: SyncService {
                       members.contains(owner), members.contains(request.account)
                 else { throw fail() }
             }
-        case "register":
-            guard reply.account == request.account, reply.token == nil, reply.family == nil else { throw fail() }
+        case "register", "authenticate":
+            guard reply.account == request.account, present(reply.accountToken), reply.token == nil, reply.family == nil else { throw fail() }
+            if request.action == "register" {
+                guard present(reply.recovery) else { throw fail() }
+            } else {
+                guard let choices = reply.families, Set(choices.map(\.id)).count == choices.count,
+                      choices.allSatisfy({ UUID(uuidString: $0.id) != nil && present($0.owner) }) else { throw fail() }
+            }
+        case "previewInvite":
+            guard present(reply.owner) else { throw fail() }
         case "recover", "remove", "leave", "close":
             break
         case "invite":

@@ -51,8 +51,14 @@ struct LogEditor: View {
                     if kind == .sleep { sleepFields }
                     else {
                         if kind != .stool { amountFields }
-                        DatePicker(kind == .nurse ? "开始时间" : kind == .weight ? "测量时间" : "发生时间", selection: $log.date, in: ...Date.now)
-                            .padding(14).page(18)
+                        LabeledContent {
+                            DatePicker("", selection: $log.date, in: ...Date.now, displayedComponents: [.date, .hourAndMinute])
+                                .labelsHidden()
+                        } label: {
+                            Text(kind == .nurse ? "开始时间" : kind == .weight ? "测量时间" : "发生时间")
+                                .lineLimit(1).minimumScaleFactor(0.75)
+                        }
+                        .padding(14).page(18)
                         switch kind {
                         case .bottle: choices(["母乳", "配方奶", "混合"], title: "奶液类型")
                         case .nurse: choices(["左侧", "右侧", "双侧"], title: "亲喂侧别")

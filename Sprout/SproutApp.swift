@@ -15,10 +15,6 @@ struct SproutApp: App {
                 #endif
             }
             .environment(store).environment(\.locale, Locale(identifier: "zh_CN"))
-            .sheet(isPresented: Binding(get: { store.recoveryCode != nil }, set: { if !$0 { store.recoveryCode = nil } })) {
-                RecoveryCodeView(code: store.recoveryCode ?? "")
-                    .environment(store)
-            }
             .tint(.leaf).preferredColorScheme(.light)
         }
     }
@@ -45,6 +41,7 @@ struct RootView: View {
     var profile: BabyProfile
     @State private var tab = 0
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TabView(selection: $tab) {
@@ -56,17 +53,25 @@ struct RootView: View {
             }
         }
         .overlay(alignment: .top) {
-            if let message = store.notice {
-                Label(message, systemImage: "checkmark.circle.fill").font(.subheadline.bold())
-                    .foregroundStyle(.white).padding(.horizontal, 18).padding(.vertical, 11)
-                    .background(Color.ink, in: Capsule()).allowsHitTesting(false)
-                    .task(id: message) {
-                        do { try await Task.sleep(for: .seconds(1.7)); store.notice = nil } catch {}
-                    }
+            ZStack {
+                if let message = store.notice {
+                    Label(message, systemImage: "checkmark.circle.fill").font(.subheadline.bold())
+                        .foregroundStyle(.white).padding(.horizontal, 18).padding(.vertical, 11)
+                        .background(Color.ink, in: Capsule())
+                        .transition(.opacity.combined(with: .offset(y: -10)))
+                        .task(id: message) {
+                            do { try await Task.sleep(for: .seconds(1.7)); store.notice = nil } catch {}
+                        }
+                }
             }
+            .allowsHitTesting(false)
+            .animation(reduceMotion ? nil : SproutMotion.toast, value: store.notice)
         }
-        .task(id: phase == .active && store.book.sync.active) {
-            guard phase == .active, store.book.sync.active else { return }
+        .sheet(isPresented: Binding(get: { store.invitation != nil }, set: { if !$0 { store.invitation = nil } })) {
+            InvitationView()
+        }
+        .task(id: phase == .active && store.book.sync.token != nil) {
+            guard phase == .active, store.book.sync.token != nil else { return }
             while !Task.isCancelled {
                 await store.syncNow()
                 try? await Task.sleep(for: .seconds(15))

@@ -1,0 +1,153 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id             String           @id @db.Uuid
+  username       String           @unique
+  passwordSalt   String           @map("password_salt")
+  passwordHash   String           @map("password_hash")
+  recoveryHash   String           @map("recovery_hash")
+  createdAt      BigInt           @map("created_at")
+  updatedAt      BigInt           @map("updated_at")
+  familiesOwned  Family[]         @relation("FamilyOwner")
+  memberships    FamilyMember[]
+  recordsCreated CareRecord[]
+  revisions      CareRecordRevision[]
+  accountSessions AccountSession[]
+  familySessions  FamilySession[]
+  invitesCreated  FamilyInvite[]
+
+  @@map("users")
+}
+
+model Family {
+  id          String         @id @db.Uuid
+  kind        String
+  ownerId     String         @map("owner_id") @db.Uuid
+  closedAt    BigInt?        @map("closed_at")
+  createdAt   BigInt         @map("created_at")
+  updatedAt   BigInt         @map("updated_at")
+  owner       User           @relation("FamilyOwner", fields: [ownerId], references: [id])
+  members     FamilyMember[]
+  children    Child[]
+  revisions   CareRecordRevision[]
+  sessions    FamilySession[]
+  invites     FamilyInvite[]
+
+  @@map("families")
+}
+
+model FamilyMember {
+  familyId  String  @map("family_id") @db.Uuid
+  userId    String  @map("user_id") @db.Uuid
+  role      String
+  joinedAt  BigInt  @map("joined_at")
+  removedAt BigInt? @map("removed_at")
+  family    Family  @relation(fields: [familyId], references: [id])
+  user      User    @relation(fields: [userId], references: [id])
+
+  @@id([familyId, userId])
+  @@map("family_members")
+}
+
+model Child {
+  id         String       @id @db.Uuid
+  familyId   String       @map("family_id") @db.Uuid
+  nickname   String
+  birthDate  Float        @map("birth_date")
+  createdAt  BigInt       @map("created_at")
+  updatedAt  BigInt       @map("updated_at")
+  family     Family       @relation(fields: [familyId], references: [id])
+  records    CareRecord[]
+  revisions  CareRecordRevision[]
+
+  @@unique([familyId, id])
+  @@index([familyId, createdAt, id])
+  @@map("children")
+}
+
+model CareRecord {
+  id         String   @id @db.Uuid
+  childId    String   @map("child_id") @db.Uuid
+  kind       String?
+  occurredAt Float?   @map("occurred_at")
+  endedAt    Float?   @map("ended_at")
+  value      Float?
+  detail     String?
+  note       String?
+  timeZone   String?  @map("time_zone")
+  createdBy  String   @map("created_by") @db.Uuid
+  createdAt  BigInt   @map("created_at")
+  updatedAt  BigInt   @map("updated_at")
+  revision   Int
+  deletedAt  BigInt?  @map("deleted_at")
+  child      Child    @relation(fields: [childId], references: [id])
+  creator    User     @relation(fields: [createdBy], references: [id])
+
+  @@unique([childId, id])
+  @@index([childId, occurredAt])
+  @@map("care_records")
+}
+
+model CareRecordRevision {
+  seq         BigInt   @id @default(autoincrement())
+  familyId    String   @map("family_id") @db.Uuid
+  childId     String   @map("child_id") @db.Uuid
+  recordId    String   @map("record_id") @db.Uuid
+  operationId String   @unique @map("operation_id") @db.Uuid
+  revision    Int
+  item        Json
+  alternative Json?
+  createdBy   String   @map("created_by") @db.Uuid
+  createdAt   BigInt   @map("created_at")
+  family      Family   @relation(fields: [familyId], references: [id])
+  child       Child    @relation(fields: [childId], references: [id])
+  creator     User     @relation(fields: [createdBy], references: [id])
+
+  @@unique([familyId, recordId, revision])
+  @@index([familyId, seq])
+  @@index([familyId, recordId, revision(sort: Desc)])
+  @@map("care_record_revisions")
+}
+
+model AccountSession {
+  tokenHash String @id @map("token_hash")
+  userId    String @map("user_id") @db.Uuid
+  revokedAt BigInt? @map("revoked_at")
+  createdAt BigInt @map("created_at")
+  user      User @relation(fields: [userId], references: [id])
+
+  @@map("account_sessions")
+}
+
+model FamilySession {
+  tokenHash String @id @map("token_hash")
+  userId    String @map("user_id") @db.Uuid
+  familyId  String @map("family_id") @db.Uuid
+  revokedAt BigInt? @map("revoked_at")
+  createdAt BigInt @map("created_at")
+  user      User @relation(fields: [userId], references: [id])
+  family    Family @relation(fields: [familyId], references: [id])
+
+  @@map("family_sessions")
+}
+
+model FamilyInvite {
+  id        String @id @db.Uuid
+  familyId  String @map("family_id") @db.Uuid
+  codeHash  String @unique @map("code_hash")
+  createdBy String @map("created_by") @db.Uuid
+  expiresAt BigInt? @map("expires_at")
+  consumedAt BigInt? @map("consumed_at")
+  createdAt BigInt @map("created_at")
+  family    Family @relation(fields: [familyId], references: [id])
+  creator   User @relation(fields: [createdBy], references: [id])
+
+  @@map("family_invites")
+}

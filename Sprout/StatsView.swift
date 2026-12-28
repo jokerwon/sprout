@@ -2,6 +2,7 @@ import SwiftUI
 
 struct StatsView: View {
     @Environment(SproutStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var days = 7
     @State private var compose: LogKind?
 
@@ -101,6 +102,8 @@ struct StatsView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(name).font(.footnote).foregroundStyle(Color.sub)
                         Text(value).font(.headline).monospacedDigit()
+                            .contentTransition(.opacity)
+                            .animation(reduceMotion ? nil : SproutMotion.content, value: days)
                     }
                     Spacer(); Chevron()
                 }.padding(.vertical, 10).contentShape(Rectangle())

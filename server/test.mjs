@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
@@ -12,8 +12,12 @@ const TEST_DATABASE_URL = process.env.SPROUT_TEST_DATABASE_URL || process.env.TE
 const SKIP = TEST_DATABASE_URL
   ? false
   : "Set SPROUT_TEST_DATABASE_URL (or TEST_DATABASE_URL) to a disposable PostgreSQL database";
+if (!TEST_DATABASE_URL && process.env.CI) {
+  throw new Error("SPROUT_TEST_DATABASE_URL (or TEST_DATABASE_URL) is required in CI");
+}
 const REF = 800_000_000;
 const uuid = () => randomUUID().toUpperCase();
+const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 
 async function testDatabase() {
   const schema = `sprout_test_${randomUUID().replaceAll("-", "")}`;
@@ -165,9 +169,11 @@ test("account, invite, membership and recovery lifecycle", { skip: SKIP }, async
   assert.equal(login.family, created.family);
   assert.deepEqual(login.profile, created.profile);
 
+  const resetAuth = await ok(service, { action: "authenticate", account: "alice", password: "pw" });
   assert.equal((await post(service, { action: "recover", account: "alice", recovery: "WRONG", password: "pw2" })).status, 401);
   await ok(service, { action: "recover", account: "alice", recovery: created.recovery.toLowerCase(), password: "pw2" });
   assert.equal((await post(service, { action: "pull", token: created.token })).status, 401);
+  assert.equal((await post(service, { action: "authenticate", accountToken: resetAuth.accountToken })).status, 401);
   assert.equal((await post(service, { action: "login", account: "alice", password: "pw" })).status, 401);
   const relogin = await ok(service, { action: "login", account: "alice", password: "pw2" });
 
@@ -225,7 +231,10 @@ test("account, invite, membership and recovery lifecycle", { skip: SKIP }, async
 test("register creates account only and login without family returns account", { skip: SKIP }, async (t) => {
   const service = await launch(t);
   const registered = await ok(service, { action: "register", account: "dave", password: "dpw" });
-  assert.deepEqual(registered, { account: "dave" });
+  assert.equal(registered.account, "dave");
+  assert.match(registered.accountToken, /^[0-9a-f]{64}$/);
+  assert.match(registered.recovery, /^[0-9A-F]{16}$/);
+  assert.deepEqual(Object.keys(registered).sort(), ["account", "accountToken", "recovery"]);
   assert.equal((await post(service, { action: "register", account: "dave", password: "other" })).status, 409);
   assert.equal((await post(service, { action: "register", account: "", password: "dpw" })).status, 400);
   assert.equal((await post(service, { action: "register", account: "eve", password: "" })).status, 400);
@@ -440,6 +449,7 @@ test("disputed concurrent timer end records alternative and resolves", { skip: S
 test("persists accounts, families, revisions and tokens across restart", { skip: SKIP }, async (t) => {
   const service = await launch(t);
   const created = await createFamily(service, "persist");
+  const authenticated = await ok(service, { action: "authenticate", account: "persist", password: "pw" });
   const record = uuid();
   const pushed = await ok(service, {
     action: "push",
@@ -449,6 +459,8 @@ test("persists accounts, families, revisions and tokens across restart", { skip:
   });
   const firstCursor = (await ok(service, { action: "pull", token: created.token, family: created.family })).cursor;
   await service.restart();
+  const stillAuthenticated = await ok(service, { action: "authenticate", accountToken: authenticated.accountToken });
+  assert.equal(stillAuthenticated.account, "persist");
   const login = await ok(service, { action: "login", account: "persist", password: "pw" });
   assert.equal(login.family, created.family);
   assert.equal(login.recovery, undefined);
@@ -475,6 +487,9 @@ test("rejects malformed requests and invalid input", { skip: SKIP }, async (t) =
   assert.equal((await post(service, {
     action: "create", account: "a", password: "pw", profile: { nickname: "x", birthDate: "2001" },
   })).status, 400);
+  const health = await fetch(`${service.url}/health`);
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { status: "ok" });
   assert.equal((await fetch(service.url)).status, 405);
   const created = await createFamily(service, "validator");
   assert.equal((await post(service, {
@@ -623,6 +638,133 @@ test("personal and shared families coexist and login selects a usable current fa
   assert.deepEqual((await ok(service, { action: "pull", token: bobAfterLeave.token })).child, bobPersonal.child);
   assert.deepEqual(bobAfterLeave.families.map((family) => family.id), [bobPersonal.family]);
   assert.equal(secondShared.familyKind, "shared");
+});
+
+test("account sessions authenticate, store only digests and isolate family tokens", { skip: SKIP }, async (t) => {
+  const service = await launch(t);
+  const registered = await ok(service, { action: "register", account: "erin", password: "epw" });
+  assert.equal(registered.account, "erin");
+
+  const client = new pg.Client({ connectionString: service.databaseURL });
+  await client.connect();
+  try {
+    const sessions = await client.query("SELECT * FROM account_sessions");
+    assert.equal(sessions.rowCount, 1);
+    assert.equal(sessions.rows[0].token_hash, sha256(registered.accountToken));
+    assert.equal(Object.values(sessions.rows[0]).includes(registered.accountToken), false);
+  } finally {
+    await client.end();
+  }
+
+  const authPassword = await ok(service, { action: "authenticate", account: "erin", password: "epw" });
+  assert.equal(authPassword.account, "erin");
+  assert.ok(authPassword.accountToken);
+  assert.notEqual(authPassword.accountToken, registered.accountToken);
+  assert.deepEqual(authPassword.families, []);
+  assert.equal(authPassword.token, undefined);
+  assert.equal(authPassword.family, undefined);
+
+  const authToken = await ok(service, { action: "authenticate", accountToken: registered.accountToken });
+  assert.equal(authToken.account, "erin");
+  assert.equal(authToken.accountToken, registered.accountToken);
+  assert.deepEqual(authToken.families, []);
+  assert.equal(authToken.token, undefined);
+  assert.equal(authToken.family, undefined);
+  assert.equal((await post(service, { action: "authenticate", account: "other", accountToken: registered.accountToken })).status, 401);
+  assert.equal((await post(service, { action: "authenticate", accountToken: "deadbeef" })).status, 401);
+  assert.equal((await post(service, { action: "authenticate", account: "erin", password: "bad" })).status, 401);
+
+  const family = await ok(service, {
+    action: "create",
+    account: "erin",
+    accountToken: registered.accountToken,
+    profile: { nickname: "小芽", birthDate: REF - 1000 },
+  });
+  assert.equal(family.familyKind, "shared");
+  assert.equal(family.owner, "erin");
+  assert.equal((await post(service, { action: "pull", token: registered.accountToken })).status, 401);
+  assert.equal((await post(service, { action: "pull", token: authPassword.accountToken })).status, 401);
+  assert.equal((await post(service, { action: "authenticate", accountToken: family.token })).status, 401);
+  assert.equal((await post(service, { action: "logout" })).status, 400);
+  assert.equal((await post(service, { action: "logout", account: "erin", accountToken: "deadbeef" })).status, 401);
+  assert.equal((await post(service, { action: "logout", account: "other", accountToken: registered.accountToken })).status, 401);
+  assert.equal((await ok(service, { action: "authenticate", accountToken: registered.accountToken })).account, "erin");
+
+  await ok(service, { action: "logout", token: family.token });
+  assert.equal((await post(service, { action: "pull", token: family.token })).status, 401);
+  assert.equal((await ok(service, { action: "authenticate", accountToken: registered.accountToken })).account, "erin");
+
+  const secondLogin = await ok(service, { action: "login", accountToken: registered.accountToken, family: family.family });
+  assert.equal(secondLogin.family, family.family);
+  await ok(service, { action: "logout", account: "erin", accountToken: registered.accountToken, token: secondLogin.token });
+  assert.equal((await post(service, { action: "pull", token: secondLogin.token })).status, 401);
+  assert.equal((await post(service, { action: "authenticate", accountToken: registered.accountToken })).status, 401);
+  assert.equal((await ok(service, { action: "authenticate", account: "erin", password: "epw" })).account, "erin");
+});
+
+test("accountToken replaces password for login, create and join while password paths remain", { skip: SKIP }, async (t) => {
+  const service = await launch(t);
+  const owner = await ok(service, { action: "register", account: "owner", password: "opw" });
+  const created = await ok(service, {
+    action: "create",
+    accountToken: owner.accountToken,
+    profile: { nickname: "小芽", birthDate: REF - 1000 },
+  });
+  assert.equal(created.owner, "owner");
+  const selected = await ok(service, { action: "login", accountToken: owner.accountToken, family: created.family });
+  assert.equal(selected.family, created.family);
+  assert.ok(selected.token);
+  assert.equal((await post(service, { action: "login", account: "wrong", accountToken: owner.accountToken, family: created.family })).status, 401);
+  assert.equal((await post(service, { action: "login", accountToken: "bad", family: created.family })).status, 401);
+
+  const invite = await ok(service, { action: "invite", token: selected.token });
+  const joiner = await ok(service, { action: "register", account: "joiner", password: "jpw" });
+  const joinerPersonal = await ok(service, {
+    action: "create",
+    accountToken: joiner.accountToken,
+    personal: true,
+    profile: { nickname: "豆豆", birthDate: REF - 500 },
+  });
+  const joined = await ok(service, { action: "join", accountToken: joiner.accountToken, invite: invite.invite });
+  assert.equal(joined.family, created.family);
+  assert.equal(joined.owner, "owner");
+  assert.equal(joined.recovery, undefined);
+  assert.deepEqual(joined.members, ["owner", "joiner"]);
+
+  const multi = await ok(service, { action: "login", accountToken: joiner.accountToken });
+  assert.equal(multi.family, undefined);
+  assert.equal(multi.token, undefined);
+  assert.deepEqual(new Set(multi.families.map((family) => family.id)), new Set([created.family, joinerPersonal.family]));
+  const selectedShared = await ok(service, { action: "login", accountToken: joiner.accountToken, family: created.family });
+  assert.equal(selectedShared.family, created.family);
+
+  await ok(service, { action: "recover", account: "owner", recovery: owner.recovery, password: "newopw" });
+  assert.equal((await post(service, { action: "authenticate", accountToken: owner.accountToken })).status, 401);
+  assert.equal((await post(service, { action: "pull", token: selected.token })).status, 401);
+  assert.equal((await post(service, { action: "login", account: "owner", password: "opw", family: created.family })).status, 401);
+  assert.equal((await ok(service, { action: "authenticate", accountToken: joiner.accountToken })).account, "joiner");
+  assert.deepEqual((await ok(service, { action: "pull", token: joined.token })).familyKind, "shared");
+  const relogin = await ok(service, { action: "login", account: "owner", password: "newopw", family: created.family });
+  assert.equal(relogin.family, created.family);
+});
+
+test("previewInvite is unauthenticated, read-only and leaks no child data", { skip: SKIP }, async (t) => {
+  const service = await launch(t);
+  const alice = await createFamily(service, "alice");
+  const preview = await ok(service, { action: "previewInvite", invite: alice.invite.toLowerCase() });
+  assert.deepEqual(preview, { owner: "alice" });
+  assert.equal((await post(service, { action: "previewInvite", invite: "NOPE" })).status, 404);
+  assert.equal((await post(service, { action: "previewInvite" })).status, 400);
+
+  const regenerated = await ok(service, { action: "invite", token: alice.token });
+  assert.notEqual(regenerated.invite, alice.invite);
+  assert.equal((await post(service, { action: "previewInvite", invite: alice.invite })).status, 404);
+  assert.deepEqual(await ok(service, { action: "previewInvite", invite: regenerated.invite }), { owner: "alice" });
+
+  const bob = await ok(service, { action: "join", account: "bob", password: "bpw", invite: regenerated.invite });
+  assert.equal(bob.owner, "alice");
+  assert.equal((await post(service, { action: "previewInvite", invite: regenerated.invite })).status, 404);
+  assert.equal((await post(service, { action: "join", account: "carol", password: "cpw", invite: regenerated.invite })).status, 404);
 });
 
 test("non-member and cross-family session checks reject access", { skip: SKIP }, async (t) => {

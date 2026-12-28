@@ -91,6 +91,9 @@ struct CloudJournal: Codable {
 }
 
 struct SyncMetadata: Codable, Equatable {
+    var accountToken: String?
+    var loginExpired: Bool?
+    var stopReason: String?
     var familyID: String?
     var memberID: String?
     var childID: String?

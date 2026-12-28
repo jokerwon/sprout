@@ -6,6 +6,7 @@ struct ProfileView: View {
     @State private var nickname: String
     @State private var birthDate: Date
     @State private var showPrivacy = false
+    @State private var flow: AccountFlow?
     @State private var failed = false
     @State private var discard = false
     @State private var error = ""
@@ -63,7 +64,8 @@ struct ProfileView: View {
                             }
                             Button { save() } label: { Text(profile == nil ? "开始记录" : "保存修改").primaryAction() }.buttonStyle(Press())
                             if profile == nil {
-                                NavigationLink("已有家庭？加入或登录") { FamilyView().toolbar(.visible, for: .navigationBar) }
+                                Button("收到邀请？加入家庭") { flow = .join }.frame(maxWidth: .infinity, minHeight: 44)
+                                Button(store.accountName == nil ? "已有账号？登录" : "查看云端档案") { flow = .login }
                                     .frame(maxWidth: .infinity, minHeight: 44)
                             }
                         }.padding(.horizontal, 24).padding(.vertical, 28)
@@ -81,6 +83,7 @@ struct ProfileView: View {
                     Button("放弃更改", role: .destructive) { dismiss() }; Button("继续编辑", role: .cancel) {}
                 }
         }.interactiveDismissDisabled(changed).sheet(isPresented: $showPrivacy) { PrivacyView() }.saveAlert($failed)
+            .sheet(item: $flow) { AccountView(flow: $0) }
     }
     private func save() {
         let name = nickname.trimmingCharacters(in: .whitespacesAndNewlines)

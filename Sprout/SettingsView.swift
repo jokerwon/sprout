@@ -1,11 +1,85 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct SettingsLabel: View {
+    let icon: String
+    let title: String
+    let detail: String
+    @Environment(\.dynamicTypeSize) private var type
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if !type.isAccessibilitySize {
+                Image(systemName: icon).foregroundStyle(Color.leaf).frame(width: 28).accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline).foregroundStyle(Color.ink)
+                Text(detail).font(.footnote).foregroundStyle(Color.sub)
+            }
+        }
+    }
+}
+
 struct SettingsView: View {
+    @Environment(\.dynamicTypeSize) private var type
     @Environment(SproutStore.self) private var store
     let profile: BabyProfile
     @State private var edit = false
     @State private var privacy = false
+
+    private var familySummary: String {
+        let sync = store.book.sync
+        guard sync.familyKind == .shared else { return "邀请家人或用邀请码加入" }
+        guard sync.active else { return "已停止共享" }
+        return sync.members.map { "\($0.count) 位家庭成员" } ?? "查看家庭成员"
+    }
+
+    var body: some View {
+        List {
+            Section {
+                NavigationLink { AccountSettingsView() } label: {
+                    SettingsLabel(icon: "person.crop.circle", title: "账号与同步",
+                                  detail: "\(store.accountName ?? "未登录") · \(store.syncSummary)")
+                }
+            }
+            Section("宝宝档案") {
+                Button { edit = true } label: {
+                    HStack(spacing: 12) {
+                        if !type.isAccessibilitySize {
+                            Image(decorative: "Meadow").resizable().frame(width: 152, height: 94)
+                                .offset(x: -35, y: -14).frame(width: 56, height: 56).clipShape(Circle())
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(profile.nickname).heading()
+                            Text(profile.birthDate.label("yyyy年M月d日出生")).font(.footnote).foregroundStyle(Color.sub)
+                        }
+                        Spacer(minLength: 0)
+                        Text("编辑").font(.subheadline.weight(.medium)).foregroundStyle(Color.leaf).fixedSize()
+                    }.padding(.vertical, 4)
+                }
+                NavigationLink { FamilyView() } label: {
+                    SettingsLabel(icon: "person.2.fill", title: "家庭共享", detail: familySummary)
+                }
+            }
+            Section {
+                NavigationLink { DataManagementView() } label: {
+                    Label("数据管理", systemImage: "internaldrive")
+                }
+                Button { privacy = true } label: {
+                    Label("隐私与使用说明", systemImage: "hand.raised")
+                }
+            }
+        }
+        .foregroundStyle(Color.ink).listSectionSpacing(24)
+        .contentMargins(.top, 16, for: .scrollContent)
+        .scrollContentBackground(.hidden).background(Color.paper).navigationTitle("设置")
+            .sheet(isPresented: $privacy) { PrivacyView() }
+            .sheet(isPresented: $edit) { ProfileView(profile: profile) }
+    }
+}
+
+struct DataManagementView: View {
+    @Environment(SproutStore.self) private var store
     @State private var confirmErase = false
     @State private var erase = false
     @State private var failed = false
@@ -17,37 +91,14 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            Section("宝宝档案") {
-                Button { edit = true } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 7) {
-                            Text(profile.nickname).font(.title3.bold())
-                            Text(profile.birthDate.label("yyyy年M月d日出生")).font(.subheadline).foregroundStyle(Color.sub)
-                        }
-                        Spacer(); Text("编辑"); Chevron()
-                    }.padding(.vertical, 6)
-                }
-            }
-            Section {
-                NavigationLink { FamilyView() } label: {
-                    Label("家庭共享", systemImage: "person.2.fill")
-                }
-            } footer: {
-                Text(store.book.sync.inactive == true ? "共享已停止，本机副本仍可查看。" : store.book.sync.active ? store.book.syncStatus : "邀请家人一起记录，或使用邀请码加入家庭。")
-            }
             Section {
                 Button("导出 CSV 表格") { json = false; confirmExport = true }
                 Button("导出 JSON 文件") { json = true; confirmExport = true }
             } header: { Text("本机记录 · \(store.book.logs.count) 条") }
-            footer: {
-                Text("导出的文件包含宝宝的个人信息，请妥善保管。")
-                if store.book.sync.familyID != nil { Text(store.book.syncStatus) }
-            }
-            Section { Button("隐私与使用说明") { privacy = true } }
+            footer: { Text("导出的文件包含宝宝的个人信息，请妥善保管。") }
+            ArchiveSections()
             Section { Button("删除全部本机数据", role: .destructive) { confirmErase = true } }
-        }.scrollContentBackground(.hidden).background(Color.paper).navigationTitle("设置")
-            .sheet(isPresented: $privacy) { PrivacyView() }
-            .sheet(isPresented: $edit) { ProfileView(profile: profile) }
+        }.scrollContentBackground(.hidden).background(Color.paper).navigationTitle("数据管理")
             .confirmationDialog("删除档案、全部 \(store.book.logs.count) 条记录及计时？", isPresented: $confirmErase, titleVisibility: .visible) {
                 Button("继续删除", role: .destructive) { erase = true }
                 Button("取消", role: .cancel) {}
@@ -55,14 +106,7 @@ struct SettingsView: View {
             .alert("删除后无法恢复", isPresented: $erase) {
                 Button("取消", role: .cancel) {}
                 Button("确认删除", role: .destructive) {
-                    do {
-                        try store.save { $0 = Journal() }
-                        store.resetStart()
-                        store.accountAuthenticated = false
-                        store.accountName = nil
-                        store.notice = nil
-                        store.syncMessage = ""
-                    } catch { failed = true }
+                    do { try store.eraseDevice() } catch { failed = true }
                 }
             } message: { Text("会清除此设备上所有空间的档案、记录、未同步修改和登录信息。不会退出家庭、删除云端数据或已导出的文件。") }
             .saveAlert($failed)

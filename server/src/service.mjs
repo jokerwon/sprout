@@ -1,28 +1,44 @@
-// Sprout 家庭共享同步服务。使用 Node 24 内置模块与 PostgreSQL（pg）。
-// 启动：node server/service.mjs
+// Sprout 家庭共享同步业务逻辑。HTTP 生命周期由 NestJS 管理，数据访问由 Prisma 管理。
 // 环境变量：SPROUT_HOST（默认 127.0.0.1）、SPROUT_PORT（默认 8787，0 表示随机端口）、
 //          DATABASE_URL 或 SPROUT_DATABASE_URL（PostgreSQL 连接串，必填，例如
 //          postgresql://user:password@host:5432/sprout）。
-import http from "node:http";
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
-import pg from "pg";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
-const HOST = process.env.SPROUT_HOST || process.env.HOST || "127.0.0.1";
-const PORT = Number(process.env.SPROUT_PORT ?? process.env.PORT ?? 8787);
-if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) throw new Error("invalid port");
-const DATABASE_URL = process.env.DATABASE_URL || process.env.SPROUT_DATABASE_URL;
-if (!DATABASE_URL) throw new Error("DATABASE_URL or SPROUT_DATABASE_URL is required");
 const MAX_BODY = 1_000_000;
-const { Pool, types } = pg;
-types.setTypeParser(20, (value) => Number(value));
+let database;
 
-process.umask(0o077);
-const pool = new Pool({ connectionString: DATABASE_URL });
-pool.on("error", (error) => console.error("postgres pool error:", error.message));
+function normalize(value) {
+  if (typeof value === "bigint") return Number(value);
+  if (Array.isArray(value)) return value.map(normalize);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, normalize(item)]));
+  return value;
+}
 
-await pool.query(`
+function queryClient(client, text, params = []) {
+  const keyword = text.trimStart().split(/\s+/, 1)[0].toUpperCase();
+  const reads = keyword === "SELECT" || keyword === "WITH" || /\bRETURNING\b/i.test(text);
+  if (reads) {
+    return client.$queryRawUnsafe(text, ...params).then((rows) => ({ rows: rows.map(normalize) }));
+  }
+  return client.$executeRawUnsafe(text, ...params).then((rowCount) => ({ rows: [], rowCount }));
+}
+
+function configureDatabase(client) {
+  database = client;
+}
+
+async function initializeDatabase(client = database) {
+  if (!client) throw new Error("database is not configured");
+  for (const statement of SCHEMA_SQL.split(/;\s*(?=CREATE)/)) {
+    if (statement.trim()) await client.$executeRawUnsafe(statement);
+  }
+}
+
+async function closeDatabase() {
+  if (database) await database.$disconnect();
+}
+
+const SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS users (
     id UUID PRIMARY KEY,
     username TEXT NOT NULL UNIQUE,
@@ -98,6 +114,13 @@ await pool.query(`
   CREATE INDEX IF NOT EXISTS care_record_revisions_family_seq ON care_record_revisions(family_id, seq);
   CREATE INDEX IF NOT EXISTS care_record_revisions_record
     ON care_record_revisions(family_id, record_id, revision DESC);
+  CREATE TABLE IF NOT EXISTS account_sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES users(id),
+    revoked_at BIGINT,
+    created_at BIGINT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS account_sessions_user ON account_sessions(user_id);
   CREATE TABLE IF NOT EXISTS family_sessions (
     token_hash TEXT PRIMARY KEY,
     user_id UUID NOT NULL REFERENCES users(id),
@@ -116,10 +139,10 @@ await pool.query(`
     created_at BIGINT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS family_invites_family ON family_invites(family_id);
-`);
+`;
 
 async function run(db, text, params) {
-  return db.query(text, params);
+  return queryClient(db, text, params);
 }
 
 async function get(db, text, params) {
@@ -338,6 +361,80 @@ async function issueToken(db, userId, familyId) {
   return token;
 }
 
+async function issueAccountToken(db, userId) {
+  // Account sessions live in their own table with their own token namespace, separate from family sessions.
+  const token = randomBytes(32).toString("hex");
+  await run(
+    db,
+    "INSERT INTO account_sessions(token_hash, user_id, revoked_at, created_at) VALUES($1,$2,NULL,$3)",
+    [sha256(token), userId, now()],
+  );
+  return token;
+}
+
+function optionalAccount(value) {
+  return value == null || value === "" ? null : requireAccount(value);
+}
+
+function requireInvite(value) {
+  return text(value, "invite", { nonEmpty: true }).trim().toUpperCase();
+}
+
+async function accountSessionRow(db, accountToken) {
+  if (typeof accountToken !== "string" || accountToken.length === 0)
+    throw fail(401, "invalid account token");
+  const row = await get(
+    db,
+    `SELECT s.user_id, s.revoked_at, u.username AS account
+     FROM account_sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = $1`,
+    [sha256(accountToken)],
+  );
+  if (!row || row.revoked_at != null) throw fail(401, "invalid account token");
+  return row;
+}
+
+async function accountIdentity(db, req) {
+  if (req.accountToken != null) {
+    const row = await accountSessionRow(db, req.accountToken);
+    const account = optionalAccount(req.account);
+    if (account != null && account !== row.account) throw fail(401, "account mismatch");
+    return { userId: row.user_id, account: row.account };
+  }
+  const account = requireAccount(req.account);
+  const password = requirePassword(req.password);
+  const row = await getAccount(db, account);
+  if (!row || !verifyPassword(row, password)) throw fail(401, "invalid credentials");
+  return { userId: row.id, account };
+}
+
+async function accountForFamilyAction(db, req) {
+  if (req.accountToken != null) {
+    const row = await accountSessionRow(db, req.accountToken);
+    const account = optionalAccount(req.account);
+    if (account != null && account !== row.account) throw fail(401, "account mismatch");
+    return { userId: row.user_id, recovery: undefined };
+  }
+  const account = requireAccount(req.account);
+  const password = requirePassword(req.password);
+  const existing = await getAccount(db, account);
+  if (existing) {
+    if (!verifyPassword(existing, password)) throw fail(401, "invalid credentials");
+    return { userId: existing.id, recovery: undefined };
+  }
+  const { id, recovery } = await createAccount(db, account, password);
+  return { userId: id, recovery };
+}
+
+async function familyChoicesOf(db, userId) {
+  return (await activeFamiliesOf(db, userId)).map((family) => ({
+    id: wireUuid(family.id),
+    kind: family.kind,
+    owner: family.owner,
+    nickname: family.nickname,
+  }));
+}
+
 async function getFamily(db, familyId) {
   return get(
     db,
@@ -431,18 +528,7 @@ async function invalidateInvites(db, familyId) {
 }
 
 async function transaction(fn) {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const result = await fn(client);
-    await client.query("COMMIT");
-    return result;
-  } catch (error) {
-    try { await client.query("ROLLBACK"); } catch {}
-    throw error;
-  } finally {
-    client.release();
-  }
+  return database.$transaction((client) => fn(client));
 }
 
 async function authenticate(db, req) {
@@ -537,20 +623,11 @@ function projectionOf(item) {
 }
 
 async function handleCreate(req) {
-  const account = requireAccount(req.account);
-  const password = requirePassword(req.password);
   const profile = validateProfile(req.child ?? req.profile);
   if (req.personal !== undefined && typeof req.personal !== "boolean") throw bad("personal must be a boolean");
   const personal = req.personal === true;
   return transaction(async (db) => {
-    const existing = await getAccount(db, account);
-    let userId, recovery;
-    if (existing) {
-      if (!verifyPassword(existing, password)) throw fail(401, "invalid credentials");
-      userId = existing.id;
-    } else {
-      ({ id: userId, recovery } = await createAccount(db, account, password));
-    }
+    const { userId, recovery } = await accountForFamilyAction(db, req);
     if (personal) {
       const owned = await get(
         db,
@@ -585,9 +662,7 @@ async function handleCreate(req) {
 }
 
 async function handleJoin(req) {
-  const account = requireAccount(req.account);
-  const password = requirePassword(req.password);
-  const invite = text(req.invite, "invite", { nonEmpty: true }).trim().toUpperCase();
+  const invite = requireInvite(req.invite);
   return transaction(async (db) => {
     const row = await get(
       db,
@@ -607,14 +682,7 @@ async function handleJoin(req) {
       throw fail(404, "invalid invite");
     }
     if (row.kind === "personal") throw fail(403, "personal family cannot be joined");
-    const existing = await getAccount(db, account);
-    let userId, recovery;
-    if (existing) {
-      if (!verifyPassword(existing, password)) throw fail(401, "invalid credentials");
-      userId = existing.id;
-    } else {
-      ({ id: userId, recovery } = await createAccount(db, account, password));
-    }
+    const { userId, recovery } = await accountForFamilyAction(db, req);
     const active = await get(
       db,
       "SELECT 1 FROM family_members WHERE family_id = $1 AND user_id = $2 AND removed_at IS NULL",
@@ -627,6 +695,7 @@ async function handleJoin(req) {
       [timestamp, row.id],
     );
     if (consumed.rowCount !== 1) throw fail(404, "invalid invite");
+    await invalidateInvites(db, row.family_id);
     await run(
       db,
       "UPDATE family_sessions SET revoked_at = $1 WHERE user_id = $2 AND family_id = $3 AND revoked_at IS NULL",
@@ -650,19 +719,28 @@ async function handleRegister(req) {
   const password = requirePassword(req.password);
   return transaction(async (db) => {
     if (await getAccount(db, account)) throw fail(409, "account already exists");
-    await createAccount(db, account, password);
-    return { account };
+    const { id, recovery } = await createAccount(db, account, password);
+    const accountToken = await issueAccountToken(db, id);
+    return { account, accountToken, recovery };
+  });
+}
+
+async function handleAuthenticate(req) {
+  return transaction(async (db) => {
+    const { userId, account } = await accountIdentity(db, req);
+    return {
+      account,
+      accountToken: req.accountToken ?? await issueAccountToken(db, userId),
+      families: await familyChoicesOf(db, userId),
+    };
   });
 }
 
 async function handleLogin(req) {
-  const account = requireAccount(req.account);
-  const password = requirePassword(req.password);
   const selectedFamily = req.family == null ? null : uuid(req.family, "family");
   return transaction(async (db) => {
-    const row = await getAccount(db, account);
-    if (!row || !verifyPassword(row, password)) throw fail(401, "invalid credentials");
-    const active = await activeFamiliesOf(db, row.id);
+    const { userId, account } = await accountIdentity(db, req);
+    const active = await activeFamiliesOf(db, userId);
     const families = active.map((family) => ({
       id: wireUuid(family.id),
       kind: family.kind,
@@ -674,8 +752,87 @@ async function handleLogin(req) {
       ? active.find((family) => sameUuid(family.id, selectedFamily))
       : active[0];
     if (!current) throw fail(403, "account is not a member of that family");
-    const token = await issueToken(db, row.id, current.id);
+    const token = await issueToken(db, userId, current.id);
     return familyResponse(db, token, current.id, { account, families });
+  });
+}
+
+async function handlePreviewInvite(req) {
+  const invite = requireInvite(req.invite);
+  return transaction(async (db) => {
+    const row = await get(
+      db,
+      `SELECT i.consumed_at, i.expires_at, f.kind, f.closed_at, owner.username AS owner
+       FROM family_invites i
+       JOIN families f ON f.id = i.family_id
+       JOIN users owner ON owner.id = f.owner_id
+       WHERE i.code_hash = $1`,
+      [sha256(invite)],
+    );
+    const timestamp = now();
+    if (
+      !row ||
+      row.closed_at != null ||
+      row.consumed_at != null ||
+      (row.expires_at != null && row.expires_at <= timestamp)
+    ) {
+      throw fail(404, "invalid invite");
+    }
+    if (row.kind === "personal") throw fail(403, "personal family cannot be joined");
+    return { owner: row.owner };
+  });
+}
+
+async function handleLogout(req) {
+  const accountToken = req.accountToken;
+  const familyToken = req.token;
+  if (accountToken == null && familyToken == null) throw bad("accountToken or token is required");
+  const account = optionalAccount(req.account);
+  return transaction(async (db) => {
+    const timestamp = now();
+    let userId = null;
+    if (accountToken != null) {
+      if (typeof accountToken !== "string" || accountToken.length === 0)
+        throw fail(401, "invalid account token");
+      const hash = sha256(accountToken);
+      const row = await get(
+        db,
+        `SELECT s.user_id, s.revoked_at, u.username AS account
+         FROM account_sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = $1`,
+        [hash],
+      );
+      if (!row) throw fail(401, "invalid account token");
+      if (account != null && account !== row.account) throw fail(401, "account mismatch");
+      userId = row.user_id;
+      if (row.revoked_at == null) {
+        await run(db, "UPDATE account_sessions SET revoked_at = $1 WHERE token_hash = $2 AND revoked_at IS NULL", [
+          timestamp,
+          hash,
+        ]);
+      }
+    }
+    if (familyToken != null) {
+      if (typeof familyToken !== "string" || familyToken.length === 0) throw fail(401, "invalid token");
+      const hash = sha256(familyToken);
+      const row = await get(
+        db,
+        `SELECT s.user_id, s.revoked_at, u.username AS account
+         FROM family_sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = $1`,
+        [hash],
+      );
+      if (!row) throw fail(401, "invalid token");
+      if (account != null && account !== row.account) throw fail(401, "account mismatch");
+      if (userId != null && row.user_id !== userId) throw fail(401, "account mismatch");
+      if (row.revoked_at == null) {
+        await run(db, "UPDATE family_sessions SET revoked_at = $1 WHERE token_hash = $2 AND revoked_at IS NULL", [
+          timestamp,
+          hash,
+        ]);
+      }
+    }
+    return {};
   });
 }
 
@@ -695,6 +852,10 @@ async function handleRecover(req) {
       row.id,
     ]);
     await run(db, "UPDATE family_sessions SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL", [
+      timestamp,
+      row.id,
+    ]);
+    await run(db, "UPDATE account_sessions SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL", [
       timestamp,
       row.id,
     ]);
@@ -914,7 +1075,10 @@ const ACTIONS = {
   create: handleCreate,
   join: handleJoin,
   register: handleRegister,
+  authenticate: handleAuthenticate,
   login: handleLogin,
+  previewInvite: handlePreviewInvite,
+  logout: handleLogout,
   recover: handleRecover,
   invite: handleInvite,
   remove: handleRemove,
@@ -954,7 +1118,20 @@ function readBody(req) {
   });
 }
 
+async function healthCheck() {
+  await queryClient(database, "SELECT 1");
+  return { status: "ok" };
+}
+
 async function handleRequest(req, res) {
+  const pathname = new URL(req.url || "/", "http://localhost").pathname;
+  if (req.method === "GET" && pathname === "/health") {
+    try {
+      return send(res, 200, await healthCheck());
+    } catch {
+      return send(res, 503, { status: "unhealthy" });
+    }
+  }
   if (req.method !== "POST") {
     res.writeHead(405, { Allow: "POST", "Content-Type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ error: "POST required" }));
@@ -982,7 +1159,15 @@ async function handleRequest(req, res) {
   }
 }
 
-export { ACTIONS, handleRequest, dispatch as dispatchAction };
+export {
+  ACTIONS,
+  configureDatabase,
+  closeDatabase,
+  handleRequest,
+  healthCheck,
+  initializeDatabase,
+  dispatch as dispatchAction,
+};
 
 let queue = Promise.resolve();
 // ponytail: retain the legacy single-process action mutex so push conflict ordering, invite consumption
@@ -998,30 +1183,4 @@ async function dispatch(request) {
   const action = request?.action;
   if (typeof action !== "string" || !Object.hasOwn(ACTIONS, action)) throw bad("unknown action");
   return exclusive(() => ACTIONS[action](request));
-}
-
-const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
-  const server = http.createServer((req, res) => {
-    handleRequest(req, res).catch((error) => {
-      console.error(error);
-      if (!res.headersSent) send(res, 500, { error: "internal error" });
-      else res.end();
-    });
-  });
-
-  server.listen(PORT, HOST, () => {
-    const address = server.address();
-    const port = typeof address === "object" && address ? address.port : PORT;
-    console.log(`Sprout sync service listening on http://${HOST}:${port}`);
-  });
-
-  const shutdown = () => {
-    server.close(() => {
-      pool.end().then(() => process.exit(0), () => process.exit(0));
-    });
-    setTimeout(() => process.exit(0), 2000).unref();
-  };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
 }

@@ -30,7 +30,8 @@ import Foundation
         assert(restored.book.profile == owner.book.profile, restored.syncMessage)
         assert(restored.book.logs == owner.book.logs, restored.syncMessage)
         let invitation = try await owner.familyAction("invite")
-        _ = try await guest.familyAction("join", endpoint: endpoint, account: member, password: password, invite: invitation.invite!)
+        _ = try await guest.familyAction("register", endpoint: endpoint, account: member, password: password)
+        _ = try await guest.familyAction("join", invite: invitation.invite!)
         await guest.syncNow()
         assert(guest.book.sync.personal?.logs == [privateLog] && guest.book.logs == [milk], guest.syncMessage)
         let id = owner.book.sleepTimer!.id
@@ -67,16 +68,22 @@ import Foundation
         let solo = SproutStore(file: folder.appending(path: "solo"))
         let fresh = SproutStore(file: folder.appending(path: "fresh"))
         let soloName = UUID().uuidString
-        _ = try await solo.familyAction("register", endpoint: endpoint, account: soloName, password: password)
+        let registration = try await solo.familyAction("register", endpoint: endpoint, account: soloName, password: password)
+        let persisted = SproutStore(file: folder.appending(path: "solo"))
+        assert(persisted.accountName == soloName && persisted.book.sync.familyID == nil)
+        let auth = try await persisted.familyAction("authenticate")
+        assert(auth.families?.isEmpty == true && auth.accountToken != nil)
         let emptyLogin = try await fresh.familyAction("login", endpoint: endpoint, account: soloName, password: password)
         assert(emptyLogin.families?.isEmpty == true && emptyLogin.token == nil && fresh.book.profile == nil)
         let personalProfile = BabyProfile(nickname: "小禾", birthDate: start)
         try solo.save { $0.profile = personalProfile; $0.put(privateLog) }
-        let personal = try await solo.familyAction("create", endpoint: endpoint, account: soloName, password: password, personal: true)
+        let personal = try await solo.familyAction("create", personal: true)
         let personalID = personal.family!
         await solo.syncNow()
         assert(solo.book.outbox.isEmpty, solo.syncMessage)
-        let shared = try await solo.familyAction("create", password: password)
+        let shared = try await solo.familyAction("create")
+        let preview = try await FamilyService(endpoint: endpoint, account: "").send(FamilyRequest(action: "previewInvite", invite: shared.invite))
+        assert(preview.owner == soloName && solo.invitation == shared.invite)
         let sharedID = shared.family!
         assert(solo.book.logs.isEmpty && solo.book.outbox.isEmpty)
         let sharedLog = CareLog(kind: .bottle, value: 135)
@@ -111,6 +118,26 @@ import Foundation
         _ = try await reloaded.familyAction("login", password: password, selectedFamily: sharedID)
         await reloaded.syncNow()
         assert(Set(reloaded.book.logs.map(\.id)) == [sharedLog.id, secondDeviceLog.id], reloaded.syncMessage)
+        let changedPassword = UUID().uuidString
+        _ = try await reloaded.familyAction("recover", password: changedPassword, recovery: registration.recovery!)
+        let offline = CareLog(kind: .bottle, value: 115)
+        try solo.save { $0.put(offline) }
+        await solo.syncNow()
+        assert(solo.needsLogin && solo.book.sync.active && solo.book.sync.loginExpired == true)
+        assert(solo.book.outbox.map(\.recordID) == [offline.id])
+        _ = try await solo.familyAction("authenticate", password: changedPassword)
+        _ = try await solo.familyAction("login", selectedFamily: sharedID)
+        await solo.syncNow()
+        assert(!solo.needsLogin && solo.book.outbox.isEmpty && solo.book.logs.contains(offline), solo.syncMessage)
+        let previousSession = FamilyService(endpoint: endpoint, account: soloName, token: solo.book.sync.token)
+        _ = try await solo.familyAction("logout")
+        let loggedOut = SproutStore(file: folder.appending(path: "solo"))
+        assert(loggedOut.accountName == nil && loggedOut.book.logs.contains(offline) && loggedOut.needsLogin)
+        assert(loggedOut.book.sync.loginExpired == false && loggedOut.book.sync.familyID == sharedID)
+        do { _ = try await previousSession.pull(family: sharedID, after: 0); fatalError("退出后本设备仍在同步") }
+        catch FamilyError.unauthorized {}
+        let again = try await loggedOut.familyAction("authenticate", password: changedPassword)
+        assert(again.families?.contains { $0.id == sharedID } == true)
         print("FamilyHTTPCheck passed")
     }
 }

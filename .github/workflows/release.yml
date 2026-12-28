@@ -1,0 +1,135 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ghcr.io/${{ github.repository }}/sprout-sync
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sprout_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.24.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: server/pnpm-lock.yaml
+
+      - name: Install dependencies
+        working-directory: server
+        run: pnpm install --frozen-lockfile
+
+      - name: Run backend tests
+        working-directory: server
+        env:
+          CI: true
+          SPROUT_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/sprout_ci
+        run: pnpm test
+
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login "$REGISTRY" --username "${{ github.actor }}" --password-stdin
+
+      - name: Build and push image
+        working-directory: server
+        env:
+          IMAGE: ${{ env.IMAGE_NAME }}
+          VERSION: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          docker build --tag "$IMAGE:$VERSION" --tag "$IMAGE:$SHA" .
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:$SHA"
+
+      - name: Prepare SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.PROD_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d "$RUNNER_TEMP/ssh"
+          install -m 600 /dev/null "$RUNNER_TEMP/ssh/deploy_key"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$RUNNER_TEMP/ssh/deploy_key"
+          install -m 600 /dev/null "$RUNNER_TEMP/ssh/known_hosts"
+          printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/ssh/known_hosts"
+
+      - name: Copy deployment files
+        env:
+          PROD_HOST: ${{ secrets.PROD_HOST }}
+          PROD_USER: ${{ secrets.PROD_USER }}
+          PROD_DEPLOY_PATH: ${{ secrets.PROD_DEPLOY_PATH }}
+        run: |
+          ssh -i "$RUNNER_TEMP/ssh/deploy_key" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" "$PROD_USER@$PROD_HOST" "mkdir -p '$PROD_DEPLOY_PATH'"
+          scp -i "$RUNNER_TEMP/ssh/deploy_key" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" \
+            deploy/compose.yml deploy/Caddyfile deploy/deploy.sh \
+            "$PROD_USER@$PROD_HOST:$PROD_DEPLOY_PATH/"
+          ssh -i "$RUNNER_TEMP/ssh/deploy_key" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" \
+            "$PROD_USER@$PROD_HOST" "chmod 700 '$PROD_DEPLOY_PATH/deploy.sh'"
+
+      - name: Deploy tagged image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROD_HOST: ${{ secrets.PROD_HOST }}
+          PROD_USER: ${{ secrets.PROD_USER }}
+          PROD_DEPLOY_PATH: ${{ secrets.PROD_DEPLOY_PATH }}
+          VERSION: ${{ github.sha }}
+          GHCR_USER: ${{ github.actor }}
+        run: |
+          printf '%s' "$GHCR_USER" | base64 | tr -d '\n' > "$RUNNER_TEMP/ghcr-user.b64"
+          printf '%s' "$VERSION" | base64 | tr -d '\n' > "$RUNNER_TEMP/version.b64"
+          printf '%s' "$PROD_DEPLOY_PATH" | base64 | tr -d '\n' > "$RUNNER_TEMP/deploy-path.b64"
+          GHCR_USER_B64=$(cat "$RUNNER_TEMP/ghcr-user.b64")
+          VERSION_B64=$(cat "$RUNNER_TEMP/version.b64")
+          DEPLOY_PATH_B64=$(cat "$RUNNER_TEMP/deploy-path.b64")
+          cat > "$RUNNER_TEMP/deploy-remote.sh" <<'REMOTE_SCRIPT'
+          set -eu
+          cleanup() {
+            rc=$?
+            unset GHCR_TOKEN
+            docker logout ghcr.io >/dev/null 2>&1 || true
+            exit "$rc"
+          }
+          trap cleanup EXIT
+
+          ghcr_user=$(printf '%s' "$1" | base64 -d)
+          version=$(printf '%s' "$2" | base64 -d)
+          deploy_path=$(printf '%s' "$3" | base64 -d)
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$ghcr_user" --password-stdin >/dev/null
+          SPROUT_VERSION="$version" DEPLOY_DIR="$deploy_path" "$deploy_path/deploy.sh"
+          REMOTE_SCRIPT
+          {
+            printf '%s\n' "$GHCR_TOKEN"
+            cat "$RUNNER_TEMP/deploy-remote.sh"
+          } | ssh -i "$RUNNER_TEMP/ssh/deploy_key" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" \
+            "$PROD_USER@$PROD_HOST" "IFS= read -r GHCR_TOKEN && export GHCR_TOKEN && exec bash -s -- '$GHCR_USER_B64' '$VERSION_B64' '$DEPLOY_PATH_B64'"

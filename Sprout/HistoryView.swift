@@ -61,24 +61,33 @@ struct HistoryView: View {
 struct LogRow: View {
     let log: CareLog
     let date: Bool
+    @Environment(\.dynamicTypeSize) private var type
+
     var body: some View {
+        let stacked = type >= .xxLarge
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
         NavigationLink { DetailView(id: log.id, showHistory: !date) } label: {
             HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    if date { Text(log.date.day).font(.caption).foregroundStyle(Color.sub) }
-                    Text(log.date.time).font(.subheadline.weight(.medium)).monospacedDigit()
-                }.frame(minWidth: 48, alignment: .leading)
-                log.kind.art(29)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(log.kind.rawValue).font(.body.weight(.medium))
-                    if let end = log.end {
-                        Text("至 " + (Calendar.current.isDate(end, inSameDayAs: log.date) ? "" : end.day + " ") + end.time).font(.caption).foregroundStyle(Color.sub)
-                    } else if !log.detail.isEmpty && log.kind != .stool {
-                        Text(log.detail).font(.caption).foregroundStyle(Color.sub)
+                layout {
+                    VStack(alignment: .leading, spacing: 3) {
+                        if date { Text(log.date.day).font(.caption).foregroundStyle(Color.sub) }
+                        Text(log.date.time).font(.subheadline.weight(.medium)).monospacedDigit()
+                    }.frame(minWidth: 48, alignment: .leading)
+                    HStack(spacing: 10) {
+                        log.kind.art(29)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(log.kind.rawValue).font(.body.weight(.medium))
+                            if let end = log.end {
+                                Text("至 " + (Calendar.current.isDate(end, inSameDayAs: log.date) ? "" : end.day + " ") + end.time).font(.caption).foregroundStyle(Color.sub)
+                            } else if !log.detail.isEmpty && log.kind != .stool {
+                                Text(log.detail).font(.caption).foregroundStyle(Color.sub)
+                            }
+                        }
                     }
-                }
-                Spacer(minLength: 1)
-                Text(log.summary).font(.subheadline.weight(.semibold)).multilineTextAlignment(.trailing).lineLimit(2)
+                    if !stacked { Spacer(minLength: 1) }
+                    Text(log.summary).font(.subheadline.weight(.semibold)).monospacedDigit()
+                        .multilineTextAlignment(stacked ? .leading : .trailing).lineLimit(stacked ? nil : 2)
+                }.frame(maxWidth: .infinity, alignment: .leading)
                 Chevron()
             }.foregroundStyle(Color.ink).padding(.vertical, 10).frame(minHeight: 64).contentShape(Rectangle())
         }.buttonStyle(Press()).accessibilityElement(children: .combine)
