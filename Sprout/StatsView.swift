@@ -60,14 +60,11 @@ struct StatsView: View {
                                         Text(kind.rawValue).font(.headline)
                                         Text("\(count) 次").font(.footnote).foregroundStyle(Color.sub)
                                     }
-                                }
-                                Chevron()
-                            }.padding(.vertical, 12).contentShape(Rectangle())
-                        }.buttonStyle(Press())
-                        if weights.count == 1 { Text("目前只有一次测量").font(.subheadline) }
-                        else {
-                            Divider()
-                            ForEach(weights.dropFirst().prefix(3)) { item in LogRow(log: item, date: true) }
+                                    Spacer()
+                                    Text(total(kind, items, interval)).font(.headline).multilineTextAlignment(.trailing)
+                                    Chevron()
+                                }.padding(.vertical, 14).contentShape(Rectangle())
+                            }.buttonStyle(Press())
                         }
                         if kind == .sleep {
                             sleepNotes(sleep, disputed: sleep.count != (logs[.sleep]?.count ?? 0), daily: daily)
