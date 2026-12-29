@@ -40,7 +40,7 @@ struct HistoryView: View {
                 } else {
                     LazyVStack(spacing: 0) {
                         ForEach(logs) { log in
-                            LogRow(log: log, date: true)
+                            LogRow(log: log)
                             if log.id != logs.last?.id { Divider() }
                         }
                     }.padding(.horizontal, 16).page()
@@ -60,17 +60,16 @@ struct HistoryView: View {
 
 struct LogRow: View {
     let log: CareLog
-    let date: Bool
     @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         let stacked = type >= .xxLarge
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
-        NavigationLink { DetailView(id: log.id, showHistory: !date) } label: {
+        NavigationLink { DetailView(id: log.id, showHistory: false) } label: {
             HStack(spacing: 10) {
                 layout {
                     VStack(alignment: .leading, spacing: 3) {
-                        if date { Text(log.date.day).font(.caption).foregroundStyle(Color.sub) }
+                        Text(log.date.day).font(.caption).foregroundStyle(Color.sub)
                         Text(log.date.time).font(.subheadline.weight(.medium)).monospacedDigit()
                     }.frame(minWidth: 48, alignment: .leading)
                     HStack(spacing: 10) {

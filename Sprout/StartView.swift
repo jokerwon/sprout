@@ -21,6 +21,7 @@ struct StartView: View {
                             .primaryAction().buttonStyle(Press())
                         Button("已有账号？登录") { flow = .login }.frame(maxWidth: .infinity, minHeight: 44)
                         Button("收到邀请？加入家庭") { flow = .join }.frame(maxWidth: .infinity, minHeight: 44)
+                        RestoreButton().frame(maxWidth: .infinity, minHeight: 44)
                     }
                     Text("无需注册。开启同步前，记录只保存在本机。")
                         .font(.footnote).foregroundStyle(Color.sub)

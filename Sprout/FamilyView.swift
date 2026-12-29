@@ -15,7 +15,7 @@ private struct PersonalArchiveView: View {
                     Text("原计时开始于 \(timer.start.label("yyyy-MM-dd HH:mm"))")
                 }
                 Text("这份档案与当前空间的记录分开保存。导出文件未加密，请妥善保存。")
-                Button("导出原档案和记录（JSON）") {
+                Button("备份原档案和记录") {
                     do {
                         var book = Journal(profile: personal.profile, logs: personal.logs)
                         book.timers = personal.timers

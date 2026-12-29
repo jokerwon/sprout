@@ -64,6 +64,7 @@ struct ProfileView: View {
                             }
                             Button { save() } label: { Text(profile == nil ? "开始记录" : "保存修改").primaryAction() }.buttonStyle(Press())
                             if profile == nil {
+                                RestoreButton().frame(maxWidth: .infinity, minHeight: 44)
                                 Button("收到邀请？加入家庭") { flow = .join }.frame(maxWidth: .infinity, minHeight: 44)
                                 Button(store.accountName == nil ? "已有账号？登录" : "查看云端档案") { flow = .login }
                                     .frame(maxWidth: .infinity, minHeight: 44)

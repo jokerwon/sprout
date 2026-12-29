@@ -162,18 +162,8 @@ struct Journal: Codable {
     var syncStatus: String { "\(outbox.count) 项未同步，\(conflicts.count) 项待核对。" }
 
     func exportJSON(at date: Date) throws -> Data {
-        struct Snapshot: Encodable {
-            let profile: BabyProfile?
-            let logs: [CareLog]
-            let timer: Date?
-            let version: Int
-        }
-        struct Archive: Encodable { let exportedAt: Date; let journal: Snapshot }
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let snapshot = Snapshot(profile: profile, logs: logs, timer: timer, version: version)
-        return try encoder.encode(Archive(exportedAt: date, journal: snapshot))
+        let snapshot = Backup.Snapshot(profile: profile, logs: logs, timers: timers.map(Backup.Timer.init), version: 3)
+        return try JSONEncoder().encode(Backup(exportedAt: date, journal: snapshot))
     }
 
     mutating func put(_ log: CareLog) {
@@ -184,6 +174,99 @@ struct Journal: Codable {
             commit(log.id, Item(log: log, timer: timers[index]))
         } else {
             commit(log.id, Item(log: log))
+        }
+    }
+}
+
+// Backups carry care data only, never account, author or replication state.
+private struct Backup: Codable {
+    struct Timer: Codable, Equatable, Identifiable {
+        let id: UUID
+        let start: Date
+        let end: Date?
+        let startedAt: Date
+        let endedAt: Date?
+
+        init(_ timer: SleepTimer) {
+            id = timer.id
+            start = timer.start
+            end = timer.end
+            startedAt = timer.startedAt
+            endedAt = timer.endedAt
+        }
+    }
+
+    struct Snapshot: Codable {
+        let profile: BabyProfile?
+        let logs: [CareLog]
+        let timers: [Timer]?
+        let version: Int
+        var timer: Date?
+    }
+    let exportedAt: Date
+    let journal: Snapshot
+}
+
+struct RestorePreview {
+    let exportedAt: Date
+    let profile: BabyProfile
+    let logs: [CareLog]
+    let timers: [SleepTimer]
+    let legacy: Bool
+
+    init(data: Data) throws {
+        let invalid = CocoaError(.fileReadCorruptFile)
+        let decoder = JSONDecoder()
+        // v1/v2 exports used ISO 8601. v3 retains subsecond precision like the local journal.
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let value = try decoder.singleValueContainer()
+            if let seconds = try? value.decode(Double.self) {
+                let date = Date(timeIntervalSinceReferenceDate: seconds)
+                guard date >= .distantPast, date <= .distantFuture else { throw invalid }
+                return date
+            }
+            return try Date.ISO8601FormatStyle().parse(value.decode(String.self))
+        }
+        let backup = try decoder.decode(Backup.self, from: data)
+        let snapshot = backup.journal
+        guard let baby = snapshot.profile, baby.birthDate <= Date.now,
+              (1...30).contains(baby.nickname.trimmingCharacters(in: .whitespacesAndNewlines).count) else { throw invalid }
+        profile = baby
+        exportedAt = backup.exportedAt
+        legacy = snapshot.version < 3
+
+        func unique<T: Identifiable & Equatable>(_ items: [T]) throws -> [T] {
+            var seen: [T.ID: Int] = [:]
+            return try items.enumerated().compactMap { index, item in
+                if let previous = seen[item.id] {
+                    guard items[previous] == item else { throw invalid }
+                    return nil
+                }
+                seen[item.id] = index
+                return item
+            }
+        }
+        var records = try unique(snapshot.logs)
+        guard records.allSatisfy(\.valid) else { throw invalid }
+        records.sort { $0.moment > $1.moment }
+        logs = records
+        switch snapshot.version {
+        case 1, 2:
+            guard snapshot.timers == nil else { throw invalid }
+            timers = snapshot.timer.map { [SleepTimer(start: $0, startedAt: $0)] } ?? []
+        case 3:
+            guard let saved = snapshot.timers, snapshot.timer == nil else { throw invalid }
+            let indices = Dictionary(uniqueKeysWithValues: records.indices.map { (records[$0].id, $0) })
+            timers = try unique(saved).map { timer in
+                if let index = indices[timer.id] {
+                    let log = records[index]
+                    guard log.kind == .sleep, log.date == timer.start, log.end == timer.end,
+                          timer.endedAt != nil else { throw invalid }
+                } else if timer.end != nil { throw invalid }
+                return SleepTimer(id: timer.id, start: timer.start, end: timer.end,
+                                  startedAt: timer.startedAt, endedAt: timer.endedAt)
+            }
+        default: throw invalid
         }
     }
 }
@@ -207,6 +290,21 @@ struct Journal: Codable {
         if syncing { return "正在同步…" }
         if !book.outbox.isEmpty { return "\(book.outbox.count) 项修改等待同步" }
         return syncMessage.isEmpty ? "等待同步" : syncMessage
+    }
+
+    var canRestore: Bool {
+        !unreadable && !syncing && book.profile == nil && book.logs.isEmpty && book.timers.isEmpty
+            && book.sync == SyncMetadata() && book.otherSpaces.isEmpty && book.outbox.isEmpty && book.conflicts.isEmpty
+    }
+
+    func restore(_ preview: RestorePreview) throws {
+        guard canRestore else { throw CocoaError(.fileWriteFileExists) }
+        try save {
+            $0.profile = preview.profile
+            $0.logs = preview.logs
+            $0.timers = preview.timers
+        }
+        notice = "已恢复 \(preview.logs.count) 条记录"
     }
 
     func eraseDevice() throws {

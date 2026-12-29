@@ -78,6 +78,65 @@ struct SettingsView: View {
     }
 }
 
+struct RestoreButton: View {
+    @Environment(SproutStore.self) private var store
+    @State private var picking = false
+    @State private var reading = false
+    @State private var preview: RestorePreview?
+    @State private var confirming = false
+    @State private var failed = false
+    @State private var saveFailed = false
+
+    var body: some View {
+        Button(reading ? "正在读取备份…" : "从备份恢复") { picking = true }
+            .disabled(reading)
+            .fileImporter(isPresented: $picking, allowedContentTypes: [.json]) { result in
+                guard case let .success(url) = result else { failed = true; return }
+                let access = url.startAccessingSecurityScopedResource()
+                reading = true
+                Task {
+                    defer {
+                        if access { url.stopAccessingSecurityScopedResource() }
+                        reading = false
+                    }
+                    do {
+                        preview = try await Task.detached(priority: .userInitiated) {
+                            try RestorePreview(data: Data(contentsOf: url, options: .mappedIfSafe))
+                        }.value
+                        confirming = true
+                    } catch { failed = true }
+                }
+            }
+            .alert("备份预览", isPresented: $confirming, presenting: preview) { backup in
+                if store.canRestore {
+                    Button("确认恢复到本机") {
+                        do { try store.restore(backup) } catch { saveFailed = true }
+                        preview = nil
+                    }
+                }
+                Button("关闭", role: .cancel) { preview = nil }
+            } message: { backup in
+                Text(summary(backup))
+            }
+            .alert("无法读取备份", isPresented: $failed) {
+                Button("好") {}
+            } message: { Text("请选择稚芽生成的完整 JSON 文件。文件可能损坏、版本不支持或记录冲突。本机数据未更改。") }
+            .saveAlert($saveFailed)
+    }
+
+    private func summary(_ backup: RestorePreview) -> String {
+        var lines = [backup.profile.nickname, "备份于 \(backup.exportedAt.label("yyyy-MM-dd HH:mm"))", "共 \(backup.logs.count) 条记录"]
+        if let first = backup.logs.lazy.map(\.date).min(), let last = backup.logs.first?.moment {
+            lines.append("\(first.label("yyyy-MM-dd")) 至 \(last.label("yyyy-MM-dd"))")
+        }
+        if backup.legacy { lines.append("旧版文件未保存计时标识和已结束的计时详情。已有睡眠记录会保留。") }
+        let running = backup.timers.count { $0.endedAt == nil }
+        if running > 0 { lines.append("\(running) 个睡眠计时将从原开始时间继续。") }
+        lines.append(store.canRestore ? "只恢复到本机，不恢复账号或家庭共享。" : "当前仅可预览。请在未建档、未登录的设备上恢复，不会覆盖或合并已有数据。")
+        return lines.joined(separator: "\n")
+    }
+}
+
 struct DataManagementView: View {
     @Environment(SproutStore.self) private var store
     @State private var confirmErase = false
@@ -92,10 +151,14 @@ struct DataManagementView: View {
     var body: some View {
         List {
             Section {
+                Button("备份数据") { json = true; confirmExport = true }
+                RestoreButton()
+            } header: { Text("备份与恢复 · \(store.book.logs.count) 条记录") }
+            footer: { Text("备份包含当前宝宝档案、记录和睡眠计时。已有档案时只能预览，不能覆盖或合并。") }
+            Section {
                 Button("导出 CSV 表格") { json = false; confirmExport = true }
-                Button("导出 JSON 文件") { json = true; confirmExport = true }
-            } header: { Text("本机记录 · \(store.book.logs.count) 条") }
-            footer: { Text("导出的文件包含宝宝的个人信息，请妥善保管。") }
+            } header: { Text("数据导出") }
+            footer: { Text("CSV 仅供查看和分析，不能用于恢复。文件包含宝宝的个人信息，请妥善保管。") }
             ArchiveSections()
             Section { Button("删除全部本机数据", role: .destructive) { confirmErase = true } }
         }.scrollContentBackground(.hidden).background(Color.paper).navigationTitle("数据管理")
@@ -110,8 +173,8 @@ struct DataManagementView: View {
                 }
             } message: { Text("会清除此设备上所有空间的档案、记录、未同步修改和登录信息。不会退出家庭、删除云端数据或已导出的文件。") }
             .saveAlert($failed)
-            .confirmationDialog("将导出宝宝档案和 \(store.book.logs.count) 条记录。\(store.book.outbox.isEmpty ? "" : store.book.syncStatus)文件未加密，是否继续？", isPresented: $confirmExport, titleVisibility: .visible) {
-                Button("确认导出") {
+            .confirmationDialog("将\(json ? "备份宝宝档案、睡眠计时" : "导出宝宝档案")和 \(store.book.logs.count) 条记录。\(store.book.outbox.isEmpty && store.book.conflicts.isEmpty ? "" : store.book.syncStatus)文件未加密，是否继续？", isPresented: $confirmExport, titleVisibility: .visible) {
+                Button(json ? "确认备份" : "确认导出") {
                     do { document = try ExportFile(book: store.book, json: json); exporting = true }
                     catch { exportError = true }
                 }
@@ -120,7 +183,7 @@ struct DataManagementView: View {
             .fileExporter(isPresented: $exporting, document: document, contentTypes: [json ? .json : .commaSeparatedText], defaultFilename: "稚芽-" + Date.now.label("yyyyMMdd")) { result in
                 document = nil
                 switch result {
-                case .success: store.notice = "已导出"
+                case .success: store.notice = json ? "已备份" : "已导出"
                 case .failure: exportError = true
                 }
             } onCancellation: { document = nil }

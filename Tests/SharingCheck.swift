@@ -48,6 +48,53 @@ private final class MemoryService: SyncService {
             try second.save { $0.delete(milk.id) }
             assert(SproutStore(file: file).book.logs.isEmpty)
         }
+        let baby = BabyProfile(nickname: "芽", birthDate: start)
+        var source = Journal(profile: baby, logs: [milk, milk])
+        source.sync = SyncMetadata(familyID: "family", memberID: "private-author", token: "private-token")
+        source.startTimer(at: start + 1.25)
+        try source.finishTimer(source.sleepTimer!.id, log: CareLog(kind: .sleep, date: start, end: start + 90))
+        source.startTimer(at: start + 100)
+        try source.finishTimer(source.sleepTimer!.id, log: nil)
+        source.startTimer(at: start + 120)
+        let data = try source.exportJSON(at: start + 150)
+        assert(!String(decoding: data, as: UTF8.self).contains("private-"))
+        let preview = try RestorePreview(data: data)
+        assert(preview.timers[1].end == nil && preview.timers[1].endedAt != nil)
+        var orphan = source
+        orphan.logs.removeFirst()
+        assert((try? RestorePreview(data: orphan.exportJSON(at: start))) == nil)
+        let target = dir.appending(path: "restored")
+        let restored = SproutStore(file: target)
+        try restored.restore(preview)
+        let savedBook = SproutStore(file: target).book
+        assert(savedBook.profile == baby && savedBook.logs == [source.logs[0], milk])
+        assert(savedBook.sync == SyncMetadata() && savedBook.outbox.isEmpty && savedBook.timers.count == 3)
+        for (original, copy) in zip(source.timers, savedBook.timers) {
+            var clean = original; clean.startedBy = nil; clean.endedBy = nil
+            assert(clean == copy)
+        }
+        let before = try Data(contentsOf: target)
+        do { try restored.restore(preview); fatalError() } catch {}
+        assert((try? Data(contentsOf: target)) == before)
+        let shared = SproutStore(file: dir.appending(path: "shared"))
+        try shared.save { $0.sync = source.sync }
+        do { try shared.restore(preview); fatalError() } catch {}
+        assert(shared.book.profile == nil && shared.book.sync == source.sync)
+        let legacy = Data(#"{"exportedAt":"2025-01-01T01:00:00Z","journal":{"version":2,"profile":{"nickname":"芽","birthDate":"2024-01-01T00:00:00Z"},"logs":[],"timer":"2025-01-01T00:00:00Z"}}"#.utf8)
+        let oldPreview = try RestorePreview(data: legacy)
+        assert(oldPreview.legacy && oldPreview.timers.first?.start == oldPreview.exportedAt - 3600)
+        let text = String(decoding: legacy, as: UTF8.self)
+        assert((try? RestorePreview(data: Data(text.replacingOccurrences(of: "version\":2", with: "version\":99").utf8))) == nil)
+        assert((try? RestorePreview(data: data.dropLast())) == nil)
+        source.logs[1].value = 150
+        assert((try? RestorePreview(data: source.exportJSON(at: start))) == nil)
+        source.logs.removeLast(); source.logs[1].value = -1
+        assert((try? RestorePreview(data: source.exportJSON(at: start))) == nil)
+        let blocked = dir.appending(path: "blocked")
+        let failing = SproutStore(file: blocked.appending(path: "file"))
+        try data.write(to: blocked)
+        do { try failing.restore(preview); fatalError() } catch {}
+        assert(failing.canRestore)
         let unknown = Data(#"{"version":99,"logs":[]}"#.utf8)
         try unknown.write(to: file)
         let broken = SproutStore(file: file)
@@ -100,7 +147,7 @@ private final class MemoryService: SyncService {
         assert(disk.conflicts.count == 1 && disk.conflicts[0].local.local.log == milk && disk.conflicts[0].remote.item.log == other)
         let json = try JSONSerialization.jsonObject(with: disk.exportJSON(at: start)) as! [String: Any]
         let snapshot = json["journal"] as! [String: Any]
-        assert(Set(snapshot.keys) == ["logs", "version"] && (snapshot["logs"] as! [Any]).count == 2)
+        assert(Set(snapshot.keys) == ["logs", "timers", "version"] && (snapshot["logs"] as! [Any]).count == 2)
         try b.save { try $0.resolve(disk.conflicts[0], keeping: Item(log: other)) }
         try a.save { $0.delete(milk.id) }; try b.save { $0.put(amount) }
         try await sync(a); try await sync(b)
