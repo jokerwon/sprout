@@ -221,7 +221,16 @@ struct StatsView: View {
             }.padding(.vertical, 14).contentShape(Rectangle())
         }.buttonStyle(Press())
         if items.count == 1 { Text("目前只有一次测量").font(.subheadline) }
-        ForEach(items.dropFirst().prefix(3)) { item in LogRow(log: item) }
+        ForEach(items.dropFirst().prefix(3)) { item in
+            NavigationLink { DetailView(id: item.id, showHistory: false) } label: {
+                HStack {
+                    Text("\(item.date.day) \(item.date.time)").foregroundStyle(Color.sub)
+                    Spacer()
+                    Text(item.summary)
+                    Chevron()
+                }.font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
+            }.buttonStyle(Press())
+        }
         NavigationLink("查看测量记录") { HistoryView(category: .weight, range: days) }
             .frame(minHeight: 44).foregroundStyle(Color.leaf)
         Text("仅记录测量值，不提供健康判断。").font(.footnote).foregroundStyle(Color.sub)
