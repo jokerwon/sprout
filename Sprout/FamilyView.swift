@@ -139,7 +139,7 @@ struct FamilyView: View {
                 Section {
                     NavigationLink { AccountSettingsView() } label: {
                         SettingsLabel(icon: "person.2.fill", title: "\(store.book.profile?.nickname ?? "宝宝")的家庭",
-                                      detail: store.syncSummary)
+                                      detail: store.syncSummary, showsChevron: false)
                     }
                 }
                 Section {
@@ -148,8 +148,8 @@ struct FamilyView: View {
                             Text(member == sync.memberID ? "\(member)（我）" : member).foregroundStyle(Color.ink)
                             Spacer(minLength: 8)
                             if member == sync.owner {
-                                Text("创建者").font(.footnote.weight(.medium)).foregroundStyle(Color.leaf)
-                                    .padding(.horizontal, 10).padding(.vertical, 4).background(Color.wash, in: Capsule()).fixedSize()
+                                Text("创建者").font(.footnote.weight(.medium)).foregroundStyle(Color.ink)
+                                    .padding(.horizontal, 10).padding(.vertical, 4).background(Color.paper, in: Capsule()).fixedSize()
                             } else if owner && !store.needsLogin {
                                 EndSharingButton(action: "remove", title: "移除", member: member)
                                     .accessibilityLabel("移除成员 \(member)")
@@ -174,9 +174,7 @@ struct FamilyView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 0) {
                         if !type.isAccessibilitySize {
-                            Color.clear.aspectRatio(2, contentMode: .fit)
-                                .overlay(alignment: .bottom) { Image(decorative: "Meadow").resizable().scaledToFill() }
-                                .clipped()
+                            Sunrise().frame(width: 112, height: 56).padding([.leading, .top], 20)
                         }
                         VStack(alignment: .leading, spacing: 8) {
                             Text("和家人一起记录").font(.title2.bold()).foregroundStyle(Color.ink)
@@ -257,7 +255,7 @@ struct InvitationView: View {
                     }
                     Text("邀请码仅可使用一次，请只分享给信任的家人。重新生成后旧码失效。")
                         .font(.footnote).foregroundStyle(Color.sub)
-                }.padding(24).navigationTitle("邀请家人")
+                }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.paper).navigationTitle("邀请家人")
                     .toolbar { Button("完成") { dismiss() } }
             }
         }.presentationDetents([.medium, .large])

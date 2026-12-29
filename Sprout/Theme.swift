@@ -4,18 +4,23 @@ extension Color {
     init(rgb: Int) {
         self.init(red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
     }
-    static let ink = Color(rgb: 0x243C34)
-    static let sub = Color(rgb: 0x62736C)
-    static let leaf = Color(rgb: 0x217554)
-    static let wash = Color(rgb: 0xE1F2E5)
-    static let paper = Color(rgb: 0xF8F8F2)
-    static let rule = Color(rgb: 0xE8EDE6)
+    static let paper = Color(rgb: 0xFFF6EC)
+    static let ink = Color(rgb: 0x2D2620)
+    static let sub = Color(rgb: 0x857A70)
+    static let sun = Color(rgb: 0xFF7A1A)
+    static let action = Color(rgb: 0x0061EF)
+    static let gold = Color(rgb: 0xFFC93C)
+    static let peach = Color(rgb: 0xFFB38A)
+    static let rose = Color(rgb: 0xF9A8B8)
+    static let lavender = Color(rgb: 0xB7A6F2)
+    static let sky = Color(rgb: 0x8EC5F5)
+    static let mint = Color(rgb: 0xA6DEC1)
+    static let warmShadow = Color(rgb: 0x7A4A1A).opacity(0.06)
 }
 
 enum SproutMotion {
     static let press = Animation.easeOut(duration: 0.15)
     static let stampRelease = Animation.spring(duration: 0.28, bounce: 0.22)
-    static let content = Animation.timingCurve(0.16, 1, 0.3, 1, duration: 0.22)
     static let toast = Animation.timingCurve(0.16, 1, 0.3, 1, duration: 0.28)
 }
 
@@ -31,30 +36,63 @@ extension LogKind {
     }
     var wash: Color {
         switch self {
-        case .bottle: Color(rgb: 0xFFEACA)
-        case .nurse: Color(rgb: 0xFFE0DC)
-        case .stool: Color(rgb: 0xFAEACA)
-        case .sleep: Color(rgb: 0xE6E3FF)
-        case .weight: Color(rgb: 0xD8F1E9)
+        case .bottle: .sky
+        case .nurse: .rose
+        case .stool: .peach
+        case .sleep: .lavender
+        case .weight: .mint
         }
     }
     func art(_ size: CGFloat) -> some View {
-        Image(decorative: icon).resizable().scaledToFit().frame(width: size, height: size)
+        Image(decorative: icon).resizable().scaledToFit().padding(size * 0.16)
+            .frame(width: size, height: size)
+            .background(wash.opacity(0.45), in: Circle().inset(by: 5))
+            .background(wash.opacity(0.25), in: Circle())
     }
 }
 
 extension View {
-    func page(_ radius: CGFloat = 24) -> some View {
-        background(.white, in: RoundedRectangle(cornerRadius: radius))
-            .shadow(color: Color.ink.opacity(0.045), radius: 8, y: 3)
+    func page(_ fill: Color = .white) -> some View {
+        clipShape(RoundedRectangle(cornerRadius: 24))
+            .background { RoundedRectangle(cornerRadius: 24).fill(fill).shadow(color: .warmShadow, radius: 24, y: 8) }
     }
-    func heading() -> some View { font(.title3.bold()).foregroundStyle(Color.ink) }
+    func pageTitle() -> some View {
+        modifier(PageTitle())
+    }
+    func heading() -> some View { font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader) }
     func primaryAction() -> some View {
         font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 54)
-            .background(Color.leaf, in: Capsule()).contentShape(Capsule())
+            .background(Color.action, in: Capsule()).contentShape(Capsule())
+    }
+    func circleButton() -> some View {
+        font(.system(size: 19, weight: .medium)).foregroundStyle(Color.ink)
+            .frame(width: 44, height: 44).background(.white, in: Circle()).contentShape(Circle())
+    }
+    func segment(_ selected: Bool) -> some View {
+        font(.subheadline.weight(selected ? .semibold : .regular))
+            .padding(.horizontal, 6).padding(.vertical, 7).frame(minWidth: 44, maxWidth: .infinity)
+            .foregroundStyle(selected ? .white : Color.sub)
+            .background(selected ? Color.ink : .clear, in: Capsule())
+            .frame(minHeight: 44).contentShape(Rectangle())
+    }
+    func bottomBar() -> some View {
+        padding(.horizontal, 20).padding(.vertical, 8)
+            .frame(maxWidth: .infinity).background(Color.paper)
+            .background(alignment: .top) {
+                LinearGradient(colors: [.paper.opacity(0), .paper], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 60).offset(y: -60).allowsHitTesting(false)
+            }
     }
     func saveAlert(_ failed: Binding<Bool>) -> some View {
         alert("暂时无法保存", isPresented: failed) { Button("好") {} } message: { Text("原来的数据没有改变，请重试。") }
+    }
+}
+
+private struct PageTitle: ViewModifier {
+    @ScaledMetric(relativeTo: .largeTitle) private var size = 32.0
+    func body(content: Content) -> some View {
+        content.font(.system(size: size, weight: .bold, design: .rounded)).tracking(-0.5)
+            .foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -67,57 +105,79 @@ struct Press: ButtonStyle {
     }
 }
 
+struct Segments<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [(Value, String)]
+    @Environment(\.dynamicTypeSize) private var type
+
+    var body: some View {
+        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 2))
+        layout {
+            ForEach(options, id: \.0) { value, title in
+                Button { selection = value } label: { Text(title).segment(selection == value) }
+                    .buttonStyle(.plain).accessibilityAddTraits(selection == value ? .isSelected : [])
+            }
+        }
+    }
+}
+
 struct Chevron: View {
     var body: some View {
         Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.sub.opacity(0.65)).accessibilityHidden(true)
     }
 }
 
-struct MeadowHeader: View {
-    let profile: BabyProfile
-    let now: Date
-    let topInset: CGFloat
-    @Environment(\.dynamicTypeSize) private var type
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+struct Reading: View {
+    let value: String
+    @ScaledMetric(relativeTo: .largeTitle) private var size = 64.0
 
     var body: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 4) {
-                ViewThatFits(in: .horizontal) {
-                    Text(now.label("M月d日  EEEE")).fixedSize()
-                    Text(now.label("M月d日 E")).fixedSize()
-                    Text(now.label("M月d日")).lineLimit(1).minimumScaleFactor(0.8)
-                }.foregroundStyle(Color.ink.opacity(0.85))
-                Text(profile.nickname).font(.largeTitle.bold()).lineLimit(2).minimumScaleFactor(0.75)
-                Text(profile.age(at: now)).lineLimit(1).minimumScaleFactor(0.7)
+        // “刚刚”、日期等完整文本没有独立的数值和单位。
+        if value.contains(" ") {
+            value.split(separator: " ").reduce(Text("")) { line, part in
+                let number = Double(part) != nil
+                let word = Text(part).font(.system(size: number ? size : size * 0.41, weight: .bold, design: .rounded))
+                    .tracking(number ? -1.5 : 0)
+                return line + word + Text(" ").font(.body)
             }
-            .font(.subheadline.weight(.medium))
-            .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in
-                width * (type.isAccessibilitySize ? 0.54 : 0.46)
-            }
-            Spacer()
-            NavigationLink { SettingsView(profile: profile) } label: {
-                Image(systemName: "gearshape").font(.system(size: 21, weight: .medium))
-                    .frame(width: 44, height: 44).background(.white.opacity(0.84), in: Circle())
-            }.buttonStyle(Press()).accessibilityLabel("设置")
+            .lineLimit(1).minimumScaleFactor(0.35).accessibilityLabel(value)
+        } else {
+            Text(value).font(.system(size: size * 0.72, weight: .bold, design: .rounded))
+                .tracking(-0.5).minimumScaleFactor(0.65)
         }
-        .foregroundStyle(Color.ink).padding(.horizontal, 20)
-        .padding(.top, topInset + 6).padding(.bottom, 16)
-        .frame(minHeight: topInset + 132, alignment: .top)
-        .background {
-            GeometryReader { g in
-                // 原画底部约 1/5 是兔爪下方的草地，留在白页背后。
-                let overlap = g.size.width * 0.13
-                Image(decorative: "Meadow").resizable().scaledToFill()
-                    .frame(width: g.size.width, height: g.size.height + overlap, alignment: .bottom).clipped()
-                    .mask(LinearGradient(stops: [.init(color: .black, location: 0.82), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
-                    .visualEffect { [reduceMotion] image, geometry in
-                        let pull = max(0, geometry.frame(in: .scrollView).minY)
-                        // 以兔子正下方为支点，避免下拉时兔耳滑到设置按钮后面。
-                        let scale = reduceMotion ? 1 : 1 + pull / max(1, geometry.size.height)
-                        return image.scaleEffect(scale, anchor: UnitPoint(x: 0.73, y: 1))
-                    }
+    }
+}
+
+struct Sunrise: View {
+    var body: some View {
+        Canvas { context, size in
+            for (scale, opacity) in [(1.0, 0.12), (0.76, 0.26), (0.52, 1.0)] {
+                let r = min(size.width / 2, size.height) * scale
+                let circle = CGRect(x: size.width / 2 - r, y: size.height - r, width: 2 * r, height: 2 * r)
+                context.fill(Path(ellipseIn: circle), with: .color(.sun.opacity(opacity)))
             }
-        }
+        }.clipped().accessibilityHidden(true)
+    }
+}
+
+struct Hills: View {
+    var onOrange = false
+
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width, h = size.height
+            let sun: Color = onOrange ? .paper : .sun
+            let x = w * (onOrange ? 0.81 : 0.66)
+            for (scale, opacity) in [(0.49, 0.12), (0.37, 0.26), (0.26, 1.0)] {
+                let r = h * scale
+                context.fill(Path(ellipseIn: CGRect(x: x - r, y: h * 0.58 - r, width: r * 2, height: r * 2)), with: .color(sun.opacity(opacity)))
+            }
+            func hill(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ color: Color) {
+                context.fill(Path(ellipseIn: CGRect(x: x * w, y: y * h, width: width * w, height: h)), with: .color(color))
+            }
+            hill(-0.46, 0.56, 1.20, .peach)
+            hill(0.46, 0.65, 1.05, .rose)
+            hill(0.04, 0.81, 0.89, .gold)
+        }.clipped().accessibilityHidden(true)
     }
 }

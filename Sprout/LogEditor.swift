@@ -3,6 +3,7 @@ import SwiftUI
 struct LogEditor: View {
     @Environment(SproutStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var type
     @State private var log: CareLog
     @State private var number: String
     @State private var manual = false
@@ -58,28 +59,28 @@ struct LogEditor: View {
                             Text(kind == .nurse ? "开始时间" : kind == .weight ? "测量时间" : "发生时间")
                                 .lineLimit(1).minimumScaleFactor(0.75)
                         }
-                        .padding(14).page(18)
+                        .padding(14).page()
                         switch kind {
                         case .bottle: choices(["母乳", "配方奶", "混合"], title: "奶液类型")
                         case .nurse: choices(["左侧", "右侧", "双侧"], title: "亲喂侧别")
                         case .stool:
                             DisclosureGroup("补充详情（选填）") {
                                 TextField("颜色、性状、量", text: $log.detail).padding(.top, 12)
-                            }.padding(16).page(18)
+                            }.padding(16).page()
                         default: EmptyView()
                         }
                     }
                     if !timed || timer != nil {
-                        TextField("备注（选填）", text: $log.note, axis: .vertical).lineLimit(1...4).padding(16).page(18)
+                        TextField("备注（选填）", text: $log.note, axis: .vertical).lineLimit(1...4).padding(16).page()
                     }
                     if !error.isEmpty { Text(error).foregroundStyle(.red).font(.callout) }
-                }.padding(20)
+                }.padding(20).padding(.bottom, 16).foregroundStyle(Color.ink)
             }
             .scrollDismissesKeyboard(.interactively).background(Color.paper)
-            .safeAreaInset(edge: .bottom) {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 Button { submit() } label: {
                     Text(timed ? (activeTimerID == nil ? "开始计时" : "结束并保存") : (conflict != nil ? "保存整理" : editing ? "保存修改" : "保存记录")).primaryAction()
-                }.buttonStyle(Press()).disabled(saving).padding(.horizontal, 20).padding(.vertical, 10).background(Color.paper)
+                }.buttonStyle(Press()).disabled(saving).bottomBar()
             }
             .navigationTitle((conflict != nil ? "整理" : editing ? "编辑" : "记录") + kind.rawValue).navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -125,44 +126,45 @@ struct LogEditor: View {
     private var amountFields: some View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
-                kind.art(50).padding(6).background(kind.wash, in: RoundedRectangle(cornerRadius: 18))
+                kind.art(62)
                 TextField("输入" + (kind == .bottle ? "奶量" : kind == .weight ? "体重" : "时长"), text: $number)
                     .keyboardType(kind == .weight ? .decimalPad : .numberPad).focused($keyboard)
-                    .font(.title.bold()).monospacedDigit().multilineTextAlignment(.trailing).minimumScaleFactor(0.65)
+                    .font(.system(.largeTitle, design: .rounded, weight: .bold)).monospacedDigit().multilineTextAlignment(.trailing).minimumScaleFactor(0.65)
                 Text(kind.unit).font(.headline).foregroundStyle(Color.sub)
             }
             if kind != .weight {
-                HStack {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: type.isAccessibilitySize ? 2 : 4)) {
                     ForEach(kind == .bottle ? [60, 90, 120, 150] : [5, 10, 15, 20], id: \.self) { n in
                         Button { number = String(n); keyboard = false } label: {
                             Text(String(n)).font(.headline).frame(maxWidth: .infinity, minHeight: 44)
-                                .foregroundStyle(number == String(n) ? .white : Color.leaf)
-                                .background(number == String(n) ? Color.leaf : Color.wash, in: RoundedRectangle(cornerRadius: 12))
+                                .foregroundStyle(number == String(n) ? .white : Color.ink)
+                                .background(number == String(n) ? Color.ink : Color.paper, in: Capsule())
                         }.accessibilityLabel("\(n) " + kind.unit)
                     }
                 }
             }
-        }.padding(16).page(18)
+        }.padding(16).page()
     }
 
     private func choices(_ options: [String], title: String) -> some View {
-        HStack {
+        let stacked = type >= .xxLarge
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             Text(title).font(.subheadline).foregroundStyle(Color.sub)
-            Spacer()
+            if !stacked { Spacer(minLength: 0) }
             ForEach(options, id: \.self) { item in
                 Button { log.detail = log.detail == item ? "" : item } label: {
                     Text(item).font(.subheadline.weight(.medium)).padding(.horizontal, 9).frame(minHeight: 44)
-                        .background(log.detail == item ? Color.wash : .clear, in: Capsule())
+                        .foregroundStyle(log.detail == item ? .white : Color.ink)
+                        .background(log.detail == item ? Color.ink : .clear, in: Capsule())
                 }.accessibilityAddTraits(log.detail == item ? .isSelected : [])
             }
-        }.padding(10).page(18)
+        }.padding(10).page()
     }
 
     @ViewBuilder private var sleepFields: some View {
         if !editing {
-            Picker("方式", selection: $manual) {
-                Text("睡眠计时").tag(false); Text("手动补录").tag(true)
-            }.pickerStyle(.segmented)
+            Segments(selection: $manual, options: [(false, "睡眠计时"), (true, "手动补录")])
         }
         if timed {
             LogKind.sleep.art(78).padding(.top)
@@ -189,10 +191,9 @@ struct LogEditor: View {
         } else {
             VStack(spacing: 16) {
                 DatePicker("开始", selection: $log.date, in: ...Date.now)
-                Divider()
                 DatePicker("结束", selection: Binding(get: { log.moment }, set: { log.end = $0 }), in: ...Date.now)
-                if log.moment > log.date { Text(log.summary).font(.title2.bold()).foregroundStyle(Color.leaf) }
-            }.padding(16).page(18)
+                if log.moment > log.date { Text(log.summary).font(.title2.bold()).foregroundStyle(Color.ink) }
+            }.padding(16).page()
         }
     }
 

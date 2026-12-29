@@ -71,7 +71,7 @@ struct AccountView: View {
 
     private var accountForm: some View {
         Form {
-            if !message.isEmpty { Text(message).foregroundStyle(Color.leaf) }
+            if !message.isEmpty { Text(message).foregroundStyle(Color.ink) }
             switch step {
             case .invite:
                 Section {
@@ -117,23 +117,17 @@ struct AccountView: View {
     private var credentialPage: some View {
         ScrollView {
             VStack(spacing: 0) {
-                Image(decorative: "Meadow").resizable().scaledToFit()
-                    .overlay(alignment: .leading) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("稚芽").font(.largeTitle.bold())
-                            Text("S P R O U T").font(.caption.bold())
-                        }.padding(.leading, 24).dynamicTypeSize(...DynamicTypeSize.large).accessibilityHidden(true)
-                    }
                 VStack(alignment: .leading, spacing: 16) {
+                    Sunrise().frame(width: 116, height: 58)
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(step == .login ? "欢迎回来" : title).font(.title.bold()).accessibilityAddTraits(.isHeader)
+                        Text(step == .login ? "欢迎回来" : title).pageTitle()
                         Text(step == .recover ? "重置后，所有设备都需要重新登录。" : "登录或注册不会自动上传本机记录。")
                             .font(.subheadline).foregroundStyle(Color.sub)
                     }
                     VStack(alignment: .leading, spacing: 12) {
                         credentialFields
                         Label("仅使用你信任的服务器。", systemImage: "lock.fill").font(.footnote).foregroundStyle(Color.sub)
-                        if !message.isEmpty { Text(message).foregroundStyle(Color.leaf) }
+                        if !message.isEmpty { Text(message).foregroundStyle(Color.ink) }
                         if !errorText.isEmpty { Label(errorText, systemImage: "exclamationmark.circle").foregroundStyle(Color.ink) }
                     }.font(.callout)
                     VStack(spacing: 4) {
@@ -148,7 +142,7 @@ struct AccountView: View {
                 }.padding(20)
             }.foregroundStyle(Color.ink)
         }
-        .ignoresSafeArea(edges: .top).scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.interactively)
         .background(Color.paper).navigationBarTitleDisplayMode(.inline)
     }
 
@@ -175,17 +169,16 @@ struct AccountView: View {
                 if serverLocked { Text(endpoint).fixedSize(horizontal: false, vertical: true).accessibilityValue(endpoint) }
                 else { endpointField }
             }
-        }.padding(.horizontal, 16).page(16).textInputAutocapitalization(.never).autocorrectionDisabled()
+        }.padding(.horizontal, 16).page().textInputAutocapitalization(.never).autocorrectionDisabled()
     }
 
     private func fieldRow(_ label: String, _ field: Field, next: Field?, @ViewBuilder input: () -> some View) -> some View {
         let stacked = typeSize.isAccessibilitySize
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 12))
         return VStack(spacing: 0) {
-            if field != .account { Divider() }
             layout {
                 Text(label).font(.callout.weight(.medium)).frame(width: stacked ? nil : labelWidth, alignment: .leading)
-                    .foregroundStyle(focusedField == field ? Color.leaf : Color.ink).accessibilityHidden(true)
+                    .foregroundStyle(focusedField == field ? Color.ink : Color.sub).accessibilityHidden(true)
                 input().frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .accessibilityLabel(label).focused($focusedField, equals: field)
                     .submitLabel(next == nil ? .done : .next).onSubmit { focusedField = next }
@@ -204,7 +197,7 @@ struct AccountView: View {
             } else {
                 Button { change(.login) } label: { Text("返回登录").frame(minHeight: 44) }
             }
-        }.font(.subheadline.weight(.medium)).foregroundStyle(Color.leaf)
+        }.font(.subheadline.weight(.medium)).foregroundStyle(Color.ink)
     }
 
     private var serverLocked: Bool { sync.endpoint != nil || !owner.isEmpty }

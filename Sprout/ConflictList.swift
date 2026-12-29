@@ -78,14 +78,12 @@ struct ConflictList: View {
                 item: localItem,
                 audit: "\(conflict.local.author) · 基于版本 \(conflict.local.baseRevision) · 操作 \(short(conflict.local.id))"
             )
-            Divider()
             ConflictSide(
                 title: "远端版本 \(remote.revision)",
                 item: remote.item,
                 audit: "记录人 \(remote.createdBy) · 修改人 \(remote.updatedBy) · 操作 \(short(remote.operationID))"
             )
             if let alternative = remote.alternative, alternative.item != localItem {
-                Divider()
                 ConflictSide(
                     title: "同版本另一份提交",
                     item: alternative.item,
@@ -128,10 +126,10 @@ struct ConflictList: View {
     private func choice(_ title: String, destructive: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(role: destructive ? .destructive : nil, action: action) {
             Text(title).font(.subheadline.weight(.semibold))
-                .foregroundStyle(destructive ? Color.red : Color.leaf)
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .background((destructive ? Color.red.opacity(0.1) : Color.wash), in: RoundedRectangle(cornerRadius: 12))
-                .contentShape(RoundedRectangle(cornerRadius: 12))
+                .foregroundStyle(destructive ? Color.red : Color.ink)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background((destructive ? Color.red.opacity(0.1) : Color.paper), in: Capsule())
+                .contentShape(Capsule())
         }.buttonStyle(.plain)
     }
 

@@ -4,24 +4,28 @@ import UniformTypeIdentifiers
 struct SettingsLabel: View {
     let icon: String
     let title: String
-    let detail: String
+    var detail = ""
+    var color = Color.mint
+    var showsChevron = true
     @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         HStack(spacing: 12) {
             if !type.isAccessibilitySize {
-                Image(systemName: icon).foregroundStyle(Color.leaf).frame(width: 28).accessibilityHidden(true)
+                Image(systemName: icon).foregroundStyle(Color.ink).frame(width: 40, height: 40)
+                    .background(color.opacity(0.25), in: Circle()).accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline).foregroundStyle(Color.ink)
-                Text(detail).font(.footnote).foregroundStyle(Color.sub)
+                if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(Color.sub) }
             }
-        }
+            Spacer(minLength: 0)
+            if showsChevron { Chevron() }
+        }.frame(minHeight: 44).contentShape(Rectangle()).multilineTextAlignment(.leading)
     }
 }
 
 struct SettingsView: View {
-    @Environment(\.dynamicTypeSize) private var type
     @Environment(SproutStore.self) private var store
     let profile: BabyProfile
     @State private var edit = false
@@ -35,44 +39,43 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        List {
-            Section {
-                NavigationLink { AccountSettingsView() } label: {
-                    SettingsLabel(icon: "person.crop.circle", title: "账号与同步",
-                                  detail: "\(store.accountName ?? "未登录") · \(store.syncSummary)")
-                }
-            }
-            Section("宝宝档案") {
+        ScrollView {
+            VStack(spacing: 20) {
                 Button { edit = true } label: {
-                    HStack(spacing: 12) {
-                        if !type.isAccessibilitySize {
-                            Image(decorative: "Meadow").resizable().frame(width: 152, height: 94)
-                                .offset(x: -35, y: -14).frame(width: 56, height: 56).clipShape(Circle())
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(profile.nickname).heading()
-                            Text(profile.birthDate.label("yyyy年M月d日出生")).font(.footnote).foregroundStyle(Color.sub)
-                        }
-                        Spacer(minLength: 0)
-                        Text("编辑").font(.subheadline.weight(.medium)).foregroundStyle(Color.leaf).fixedSize()
-                    }.padding(.vertical, 4)
-                }
-                NavigationLink { FamilyView() } label: {
-                    SettingsLabel(icon: "person.2.fill", title: "家庭共享", detail: familySummary)
-                }
-            }
-            Section {
-                NavigationLink { DataManagementView() } label: {
-                    Label("数据管理", systemImage: "internaldrive")
-                }
-                Button { privacy = true } label: {
-                    Label("隐私与使用说明", systemImage: "hand.raised")
-                }
-            }
-        }
-        .foregroundStyle(Color.ink).listSectionSpacing(24)
-        .contentMargins(.top, 16, for: .scrollContent)
-        .scrollContentBackground(.hidden).background(Color.paper).navigationTitle("设置")
+                    VStack(spacing: 0) {
+                        Hills().frame(height: 108).background(Color.peach.opacity(0.23)).background(Color.paper)
+                        HStack {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(profile.nickname).pageTitle()
+                                Text(profile.birthDate.label("yyyy年M月d日出生")).font(.footnote).foregroundStyle(Color.sub)
+                            }
+                            Spacer()
+                            Text("编辑").font(.subheadline.weight(.semibold)).padding(.horizontal, 16)
+                                .padding(.vertical, 9).background(Color.paper, in: Capsule()).fixedSize()
+                        }.padding(20)
+                    }.multilineTextAlignment(.leading).page().contentShape(Rectangle())
+                }.accessibilityHint("编辑宝宝档案")
+                VStack(spacing: 16) {
+                    NavigationLink { AccountSettingsView() } label: {
+                        SettingsLabel(icon: "person.crop.circle", title: "账号与同步",
+                                      detail: "\(store.accountName ?? "未登录") · \(store.syncSummary)", color: .sky)
+                    }
+                    NavigationLink { FamilyView() } label: {
+                        SettingsLabel(icon: "person.2.fill", title: "家庭共享", detail: familySummary)
+                    }
+                    NavigationLink { DataManagementView() } label: {
+                        SettingsLabel(icon: "internaldrive", title: "数据管理", color: .peach)
+                    }
+                    Button { privacy = true } label: {
+                        SettingsLabel(icon: "hand.raised", title: "隐私与使用说明", color: .lavender)
+                    }
+                }.padding(18).page()
+                HStack {
+                    Sunrise().frame(width: 40, height: 20)
+                    Text("稚芽").font(.footnote.weight(.medium)).foregroundStyle(Color.sub)
+                }.accessibilityHidden(true)
+            }.padding(20).buttonStyle(Press())
+        }.background(Color.paper).navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $privacy) { PrivacyView() }
             .sheet(isPresented: $edit) { ProfileView(profile: profile) }
     }

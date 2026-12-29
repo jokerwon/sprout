@@ -3,6 +3,7 @@ import SwiftUI
 
 struct StatsView: View {
     @Environment(SproutStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var type
     @State private var days = 7
     @State private var selection: LogKind?
     @State private var compose: LogKind?
@@ -17,35 +18,29 @@ struct StatsView: View {
         let daily = SleepStats.dailySeconds(sleep, in: interval)
         let active = selection ?? metrics.first { logs[$0] != nil } ?? .bottle
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Picker("统计时间", selection: $days) {
-                    Text("最近 7 天").tag(7)
-                    Text("最近 30 天").tag(30)
-                    Text("全部").tag(0)
-                }.pickerStyle(.segmented)
-                HStack(spacing: 4) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("统计").pageTitle()
+                Segments(selection: $days, options: [(7, "最近 7 天"), (30, "最近 30 天"), (0, "全部")])
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: type.isAccessibilitySize ? 2 : 4)) {
                     ForEach(metrics) { kind in
                         Button { selection = kind } label: {
-                            VStack(spacing: 4) {
-                                kind.art(36)
-                                Text(kind.rawValue).font(.subheadline.bold())
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 72)
-                            .background(active == kind ? kind.wash : .clear, in: RoundedRectangle(cornerRadius: 18))
-                            .contentShape(Rectangle())
+                            VStack(spacing: 6) {
+                                kind.art(52).overlay { if kind == active { Circle().stroke(Color.ink, lineWidth: 2) } }
+                                Text(kind.rawValue).font(.subheadline.weight(active == kind ? .bold : .regular))
+                            }.frame(maxWidth: .infinity).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(active == kind ? .isSelected : [])
                     }
                 }
                 trend(active, logs: active == .sleep ? sleep : logs[active] ?? [], daily: daily, interval: interval)
+                    .padding(20).page()
                 Text("只统计已记录的事件，未记录不等于没有发生。")
                     .font(.footnote).foregroundStyle(Color.sub)
+                Text("记录总览").heading()
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("记录总览").heading().padding(.bottom, 8)
                     ForEach(metrics) { kind in
                         let items = kind == .sleep ? sleep : logs[kind] ?? []
-                        Divider()
                         if items.isEmpty {
                             addRow(kind)
                         } else if kind == .weight, let last = items.first {
@@ -70,10 +65,10 @@ struct StatsView: View {
                             sleepNotes(sleep, disputed: sleep.count != (logs[.sleep]?.count ?? 0), daily: daily)
                         }
                     }
-                }
-            }.monospacedDigit().padding(.horizontal, 20).padding(.vertical, 12)
+                }.padding(.horizontal, 18).padding(.vertical, 6).page()
+            }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 44)
         }
-        .background(Color.paper).navigationTitle("统计").navigationBarTitleDisplayMode(.inline)
+        .background(Color.paper).toolbar(.hidden, for: .navigationBar)
         .foregroundStyle(Color.ink)
         .sheet(item: $compose) { LogEditor(kind: $0) }
     }
@@ -86,20 +81,20 @@ struct StatsView: View {
                     Spacer()
                     Text(kind == .weight ? latest.date.label("M月d日 HH:mm") : "共 \(logs.count) 条记录")
                 }.font(.subheadline).foregroundStyle(Color.sub)
-                Text(kind == .weight ? latest.summary : total(kind, logs, interval))
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                Reading(value: kind == .weight ? latest.summary : total(kind, logs, interval))
                 Group {
                     if kind == .weight {
                         weightChart(logs, interval: interval)
                     } else {
                         dailyChart(kind, logs: logs, daily: daily, interval: interval)
                     }
-                }.frame(height: 186).padding(.top, 12)
+                }.frame(height: 156).padding(.top, 4)
             }
         } else {
             VStack(spacing: 14) {
                 Text("这段时间暂无可统计的\(kind.rawValue)记录").foregroundStyle(Color.sub)
-                Button("记录\(kind.rawValue)") { compose = kind }.buttonStyle(.borderedProminent)
+                Sunrise().frame(width: 96, height: 48)
+                Button { compose = kind } label: { Text("记录\(kind.rawValue)").primaryAction() }.buttonStyle(Press())
             }.frame(maxWidth: .infinity, minHeight: 210)
         }
     }
@@ -126,15 +121,16 @@ struct StatsView: View {
         }
         let count = (span + step - 1) / step
         let slots = (0..<count).map { String($0) }
-        let ticks = count <= 7 ? slots : (0...4).map { slots[$0 * (count - 1) / 4] }
+        let tickCount = type.isAccessibilitySize ? 2 : (type >= .xLarge ? 4 : (count <= 7 ? 7 : 5))
+        let ticks = count <= tickCount ? slots : (0..<tickCount).map { slots[$0 * (count - 1) / (tickCount - 1)] }
         let unit = kind == .sleep ? "小时" : kind.unit
-        let color = kind == .sleep ? Color(rgb: 0x7968BD) : kind == .nurse ? Color(rgb: 0xCC5770) : Color(rgb: 0xD77932)
+        let latest = buckets.keys.max()
         return VStack(alignment: .leading, spacing: 8) {
             Text(step == 1 ? "每日\(kind == .bottle ? "瓶喂量" : kind.rawValue + "时长") · \(unit)" : "每 \(step) 天合计 · \(unit)")
                 .font(.caption).foregroundStyle(Color.sub)
             Chart(buckets.keys.sorted(), id: \.self) { index in
-                BarMark(x: .value("日期", String(index)), y: .value(unit, buckets[index]!), width: count == 1 ? .fixed(32) : .ratio(0.62))
-                    .cornerRadius(6).foregroundStyle(color)
+                BarMark(x: .value("日期", String(index)), y: .value(unit, buckets[index]!), width: count <= 7 ? .fixed(16) : .ratio(0.62))
+                    .cornerRadius(12).foregroundStyle(index == latest ? Color.sun : Color.sun.opacity(0.42))
                     .accessibilityLabel(cal.date(byAdding: .day, value: index * step, to: first)!.day)
                     .accessibilityValue("\(buckets[index]!.formatted(.number.precision(.fractionLength(0...2)))) \(unit)")
             }
@@ -149,7 +145,7 @@ struct StatsView: View {
             }
             .chartYAxis {
                 AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.6, dash: [3, 3]))
+                    AxisGridLine().foregroundStyle(Color.paper)
                     AxisValueLabel().foregroundStyle(Color.sub)
                 }
             }
@@ -158,18 +154,33 @@ struct StatsView: View {
 
     private func weightChart(_ logs: [CareLog], interval: DateInterval) -> some View {
         let start = days == 0 ? Calendar.current.startOfDay(for: logs.last!.date) : interval.start
+        let span = Calendar.current.dateComponents([.day], from: start, to: interval.end).day ?? 0
+        let format = span > 365 ? "yy/M" : span <= 2 ? "HH:mm" : "M/d"
         return Chart(logs.reversed()) { log in
             if let value = log.value {
                 LineMark(x: .value("测量时间", log.date), y: .value("kg", value))
-                    .lineStyle(StrokeStyle(lineWidth: 3, lineJoin: .round))
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 PointMark(x: .value("测量时间", log.date), y: .value("kg", value))
-                    .symbolSize(65)
+                    .symbolSize(70)
             }
         }
-        .foregroundStyle(Color.leaf)
+        .foregroundStyle(Color.sun)
         .chartXScale(domain: start...interval.end)
         .chartYScale(domain: .automatic(includesZero: false))
-        .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 4)) { mark in
+                if let date = mark.as(Date.self) {
+                    AxisValueLabel { Text(date.label(format)).fixedSize() }
+                        .foregroundStyle(Color.sub)
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                AxisGridLine().foregroundStyle(Color.paper)
+                AxisValueLabel().foregroundStyle(Color.sub)
+            }
+        }
         .chartYAxisLabel("kg")
     }
 
@@ -183,7 +194,7 @@ struct StatsView: View {
             Text(kind.rawValue).font(.headline)
             Text("未记录").foregroundStyle(Color.sub)
             Spacer()
-            Button("去记录") { compose = kind }.frame(minHeight: 44).foregroundStyle(Color.leaf)
+            Button("去记录") { compose = kind }.frame(minHeight: 44).foregroundStyle(Color.ink)
         }.font(.subheadline).padding(.vertical, 6)
     }
 
@@ -232,7 +243,7 @@ struct StatsView: View {
             }.buttonStyle(Press())
         }
         NavigationLink("查看测量记录") { HistoryView(category: .weight, range: days) }
-            .frame(minHeight: 44).foregroundStyle(Color.leaf)
+            .frame(minHeight: 44).foregroundStyle(Color.ink)
         Text("仅记录测量值，不提供健康判断。").font(.footnote).foregroundStyle(Color.sub)
     }
 }

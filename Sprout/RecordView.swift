@@ -23,62 +23,59 @@ struct RecordView: View {
                     .sorted { $0.date > $1.date }
                 let compact = geo.size.height < 700
                 ScrollView {
-                    VStack(spacing: 0) {
-                        MeadowHeader(profile: profile, now: now, topInset: geo.safeAreaInsets.top)
-                        VStack(alignment: .leading, spacing: compact ? 16 : 20) {
-                            VStack(spacing: 0) {
-                                if store.needsLogin {
-                                    Button { resume = true } label: { syncLabel }
-                                        .sheet(isPresented: $resume) { AccountView(flow: .resume) }
-                                } else if store.book.sync.familyID != nil {
-                                    NavigationLink { AccountSettingsView() } label: { syncLabel }
-                                }
-                                LatestPage(now: now)
-                            }.buttonStyle(Press()).page()
-                            if let start = store.book.timer {
-                                Button { endingSleep = true } label: {
-                                    HStack(spacing: 10) {
-                                        if !type.isAccessibilitySize { LogKind.sleep.art(36) }
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text("睡眠计时").font(.subheadline.weight(.medium))
-                                            Text(start, style: .timer).font(.system(.title3, design: .rounded, weight: .bold))
-                                                .monospacedDigit().minimumScaleFactor(0.75)
-                                        }
-                                        Spacer(minLength: 0)
-                                        Text("结束").font(.subheadline.bold())
-                                            .padding(.horizontal, 14).padding(.vertical, 7).background(.white, in: Capsule())
-                                    }.padding(.horizontal, 16).padding(.vertical, 10)
-                                        .background(LogKind.sleep.wash, in: RoundedRectangle(cornerRadius: 20))
-                                }.buttonStyle(Press())
-                            }
-                            VStack(alignment: .leading, spacing: compact ? 8 : 12) {
-                                Text("记一笔").heading().accessibilityAddTraits(.isHeader)
-                                let columns = type.isAccessibilitySize ? 2 : type >= .xxLarge ? 3 : 5
-                                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 12) {
-                                    ForEach(LogKind.allCases) { kind in
-                                        Button(kind.rawValue) { compose = kind }
-                                            .buttonStyle(Stamp(kind: kind))
-                                            .accessibilityLabel("记录" + kind.rawValue)
+                    VStack(alignment: .leading, spacing: compact ? 12 : 16) {
+                        header(now)
+                        if store.needsLogin {
+                            Button { resume = true } label: { syncLabel }
+                                .sheet(isPresented: $resume) { AccountView(flow: .resume) }
+                        } else if store.book.sync.familyID != nil {
+                            NavigationLink { AccountSettingsView() } label: { syncLabel }
+                        }
+                        LatestPage(now: now, compact: compact)
+                        if let start = store.book.timer {
+                            Button { endingSleep = true } label: {
+                                HStack(spacing: 10) {
+                                    if !type.isAccessibilitySize { LogKind.sleep.art(44) }
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("睡眠计时").font(.subheadline.weight(.medium))
+                                        Text(start, style: .timer).font(.system(.title3, design: .rounded, weight: .bold))
+                                            .monospacedDigit().minimumScaleFactor(0.75)
                                     }
+                                    Spacer(minLength: 0)
+                                    Text("结束").font(.subheadline.bold())
+                                        .padding(.horizontal, 14).padding(.vertical, 7).background(.white, in: Capsule())
+                                }.padding(.horizontal, 16).padding(.vertical, 10)
+                                    .background(Color.lavender.opacity(0.22), in: RoundedRectangle(cornerRadius: 24))
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: compact ? 8 : 12) {
+                            Text("记一笔").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                            let columns = type.isAccessibilitySize ? 2 : type >= .xxLarge ? 3 : 5
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 12) {
+                                ForEach(LogKind.allCases) { kind in
+                                    Button(kind.rawValue) { compose = kind }
+                                        .buttonStyle(Stamp(kind: kind))
+                                        .accessibilityLabel("记录" + kind.rawValue)
                                 }
                             }
-                            VStack(spacing: 6) {
-                                diaryHeader(day)
-                                filters
-                                diary(events, day: day)
-                                    .frame(minHeight: min(reservedDiaryHeight, geo.size.height), alignment: .top)
-                                    .onGeometryChange(for: CGFloat.self) { proxy in
-                                        let frame = proxy.frame(in: .scrollView)
-                                        let height = proxy.bounds(of: .scrollView)?.height ?? 0
-                                        return max(0, min(frame.height, height - max(0, frame.minY)))
-                                    } action: { visibleDiaryHeight = $0 }
-                            }
-                        }.padding(.horizontal, compact ? 16 : 20).padding(.bottom, 28)
-                    }
-                }.ignoresSafeArea(edges: .top)
+                        }.padding(.top, 4)
+                        VStack(spacing: 0) {
+                            diaryHeader(day)
+                            filters.padding(.bottom, 4)
+                            diary(events, day: day)
+                                .frame(minHeight: min(reservedDiaryHeight, geo.size.height), alignment: .top)
+                                .onGeometryChange(for: CGFloat.self) { proxy in
+                                    let frame = proxy.frame(in: .scrollView)
+                                    let height = proxy.bounds(of: .scrollView)?.height ?? 0
+                                    return max(0, min(frame.height, height - max(0, frame.minY)))
+                                } action: { visibleDiaryHeight = $0 }
+                        }
+                    }.padding(.horizontal, geo.size.width < 390 ? 16 : 20).padding(.top, 8).padding(.bottom, 44)
+                }
             }
         }
-        .background(Color.paper).foregroundStyle(Color.ink).toolbar(.hidden, for: .navigationBar)
+        .buttonStyle(Press()).background(Color.paper).foregroundStyle(Color.ink)
+        .toolbar(.hidden, for: .navigationBar)
         .sheet(item: $compose) { kind in
             LogEditor(kind: kind, day: selected)
         }
@@ -91,15 +88,32 @@ struct RecordView: View {
         #endif
     }
 
+    private func header(_ now: Date) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(profile.nickname).pageTitle()
+                let age = Text(profile.age(at: now))
+                let date = Text(now.label("M月d日 EEEE"))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { age; Text("·").accessibilityHidden(true); date }.fixedSize()
+                    VStack(alignment: .leading, spacing: 4) { age; date }
+                }.font(.subheadline.weight(.medium)).foregroundStyle(Color.ink.opacity(0.68))
+            }
+            Spacer(minLength: 0)
+            NavigationLink { SettingsView(profile: profile) } label: {
+                Image(systemName: "gearshape").circleButton()
+            }.accessibilityLabel("设置")
+        }
+    }
+
     private var syncLabel: some View {
         HStack {
             Label(store.syncSummary, systemImage: store.book.sync.familyKind == .personal ? "icloud" : "person.2.fill")
             Spacer(minLength: 4)
             Chevron()
         }
-        .font(.footnote.weight(.medium)).foregroundStyle(Color.leaf)
-        .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 44).contentShape(Rectangle())
-        .overlay(alignment: .bottom) { Color.rule.frame(height: 1).padding(.horizontal, 16) }
+        .font(.footnote.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 8)
+        .frame(minHeight: 44).background(.white, in: Capsule()).contentShape(Capsule())
     }
 
     private func selectDay(_ date: Date) {
@@ -111,14 +125,13 @@ struct RecordView: View {
     private func diaryHeader(_ day: Date) -> some View {
         let sameYear = Calendar.current.isDate(day, equalTo: .now, toGranularity: .year)
         let title = Text(selected == nil || Calendar.current.isDateInYesterday(day) ? day.day + "记录" : "当日记录")
-            .heading().accessibilityAddTraits(.isHeader)
+            .font(.title3.bold()).accessibilityAddTraits(.isHeader)
         let dates = HStack(spacing: 0) {
             dayButton(-1, from: day)
             Button { calendar = true } label: {
                 Label(day.label(sameYear ? "MM月dd日" : "yyyy/MM/dd"), systemImage: "calendar")
-                    .monospacedDigit().fixedSize().padding(.horizontal, 8).padding(.vertical, 7)
-                    .background(Color.wash, in: RoundedRectangle(cornerRadius: 16))
-                    .frame(minHeight: 44).contentShape(Rectangle())
+                    .monospacedDigit().fixedSize().padding(.horizontal, 10).padding(.vertical, 7)
+                    .background(.white, in: Capsule()).frame(minHeight: 44).contentShape(Rectangle())
             }.accessibilityLabel("选择日期，" + day.day)
             dayButton(1, from: day).disabled(selected == nil).opacity(selected == nil ? 0.3 : 1)
         }.dynamicTypeSize(...DynamicTypeSize.xxxLarge).fixedSize(horizontal: true, vertical: false)
@@ -126,18 +139,12 @@ struct RecordView: View {
             Text("今天").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }.accessibilityLabel("回到今天").disabled(selected == nil).opacity(selected == nil ? 0 : 1)
         return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 0) {
-                title
-                Spacer(minLength: 4)
-                today
-                dates
-            }
+            HStack(spacing: 0) { title; Spacer(minLength: 4); today; dates }
             VStack(spacing: 0) {
                 HStack { title; Spacer(); today }
                 dates
             }
-        }
-        .font(.subheadline.weight(.semibold)).foregroundStyle(Color.leaf).buttonStyle(Press())
+        }.font(.footnote.weight(.semibold))
     }
 
     private func dayButton(_ offset: Int, from day: Date) -> some View {
@@ -149,17 +156,11 @@ struct RecordView: View {
         }.accessibilityLabel(offset < 0 ? "前一天" : "后一天")
     }
 
-    @ViewBuilder private var filterOptions: some View {
-        filterButton(nil)
-        ForEach(LogKind.allCases) { filterButton($0) }
-    }
-
     private var filters: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 2) { filterOptions }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: type.isAccessibilitySize ? 2 : 3), spacing: 0) {
-                filterOptions
-            }
+        let columns = type.isAccessibilitySize ? 2 : type >= .xLarge ? 3 : 6
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: columns), spacing: 0) {
+            filterButton(nil)
+            ForEach(LogKind.allCases) { filterButton($0) }
         }
     }
 
@@ -169,12 +170,7 @@ struct RecordView: View {
             reservedDiaryHeight = visibleDiaryHeight
             filter = kind
         } label: {
-            Text(kind?.rawValue ?? "全部").font(.subheadline.weight(active ? .semibold : .regular))
-                .fixedSize().padding(.horizontal, 7).padding(.vertical, 6)
-                .frame(minWidth: 44, maxWidth: .infinity)
-                .foregroundStyle(active ? .white : Color.ink)
-                .background(active ? Color.leaf : .clear, in: Capsule())
-                .frame(minHeight: 44).contentShape(Rectangle())
+            Text(kind?.rawValue ?? "全部").segment(active)
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
     }
 
@@ -185,55 +181,17 @@ struct RecordView: View {
                 if let filter {
                     Button { compose = filter } label: {
                         Label("添加" + filter.rawValue + "记录", systemImage: "plus")
-                            .font(.subheadline.bold()).foregroundStyle(Color.leaf)
-                            .padding(.horizontal, 16).frame(minHeight: 44).background(Color.wash, in: Capsule())
-                    }.buttonStyle(Press())
+                            .font(.subheadline.bold()).padding(.horizontal, 16).frame(minHeight: 44).background(Color.paper, in: Capsule())
+                    }
                 } else {
                     Text("点上面的图标，记下第一笔吧。").font(.subheadline).foregroundStyle(Color.sub)
                 }
             }.multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(24).page()
         } else {
-            VStack(spacing: 0) {
-                ForEach(events) { log in
-                    NavigationLink { DetailView(id: log.id) } label: {
-                        timelineRow(log, day: day, first: log.id == events.first?.id, last: log.id == events.last?.id)
-                    }.buttonStyle(Press()).accessibilityElement(children: .combine)
-                }
-            }.padding(.horizontal, 14).padding(.vertical, 4).page()
+            VStack(spacing: 10) {
+                ForEach(events) { log in LogRow(log: log, diaryDay: day) }
+            }
         }
-    }
-
-    private func timelineRow(_ log: CareLog, day: Date, first: Bool, last: Bool) -> some View {
-        let stacked = type >= .xxLarge
-        let time = Text(log.date.time).font(.system(.subheadline, design: .rounded, weight: .semibold)).monospacedDigit()
-        return HStack(spacing: 10) {
-            if !stacked { time.frame(minWidth: 48, alignment: .trailing) }
-            log.kind.art(28).padding(5).background(log.kind.wash, in: Circle())
-                .frame(maxHeight: .infinity)
-                .background {
-                    VStack(spacing: 0) {
-                        (first ? Color.clear : Color.wash)
-                        (last ? Color.clear : Color.wash)
-                    }.frame(width: 2)
-                }
-            VStack(alignment: .leading, spacing: 3) {
-                if stacked { time }
-                Text(log.kind.rawValue).font(.body.weight(.medium))
-                if let end = log.end {
-                    let startDay = Calendar.current.isDate(log.date, inSameDayAs: day) ? "" : log.date.day + "开始，"
-                    let endDay = Calendar.current.isDate(end, inSameDayAs: day) ? "" : end.day + " "
-                    Text(startDay + "至 " + endDay + end.time)
-                        .font(.caption).foregroundStyle(Color.sub)
-                } else if !log.detail.isEmpty && log.kind != .stool {
-                    Text(log.detail).font(.caption).foregroundStyle(Color.sub)
-                }
-                if stacked { Text(log.summary).font(.subheadline.weight(.semibold)) }
-            }.padding(.vertical, 12).frame(minHeight: 68)
-            Spacer(minLength: 0)
-            if !stacked { Text(log.summary).font(.subheadline.weight(.semibold)).monospacedDigit() }
-            Chevron()
-        }
-        .fixedSize(horizontal: false, vertical: true).foregroundStyle(Color.ink).contentShape(Rectangle())
     }
 }
 
@@ -244,83 +202,94 @@ private struct Stamp: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
         return VStack(spacing: 6) {
-            kind.art(44)
-                .scaleEffect(pressed && !reduceMotion ? 0.88 : 1)
-                .frame(maxWidth: .infinity, minHeight: 58)
-                .background(kind.wash, in: RoundedRectangle(cornerRadius: 20))
+            kind.art(58)
                 .brightness(pressed ? -0.07 : 0)
-                .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
+                .scaleEffect(pressed && !reduceMotion ? 0.9 : 1)
                 .animation(reduceMotion ? nil : pressed ? SproutMotion.press : SproutMotion.stampRelease, value: pressed)
             configuration.label.font(.subheadline.weight(.medium))
-        }.contentShape(Rectangle())
+        }.frame(maxWidth: .infinity).contentShape(Rectangle())
     }
 }
 
 private struct LatestPage: View {
     @Environment(SproutStore.self) private var store
     @Environment(\.dynamicTypeSize) private var type
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .title2) private var readingHeight = 46
     let now: Date
+    let compact: Bool
+    @ScaledMetric(relativeTo: .largeTitle) private var readingHeight = 76.0
 
     var body: some View {
-        let columns = type >= .xxLarge ? 1 : 2
-        Grid(horizontalSpacing: 0, verticalSpacing: 0) {
-            let kinds: [LogKind] = [.bottle, .sleep, .stool, .weight]
-            ForEach(0..<(4 / columns), id: \.self) { row in
-                if row > 0 { Color.rule.frame(height: 1).padding(.horizontal, 16).gridCellColumns(columns * 2 - 1) }
-                GridRow(alignment: .top) {
-                    ForEach(0..<columns, id: \.self) { column in
-                        if column > 0 { Color.rule.frame(width: 1).padding(.vertical, 13).gridCellUnsizedAxes(.vertical) }
-                        let kind = kinds[row * columns + column]
-                        let last = store.book.logs.first { $0.kind.category == kind }
-                        NavigationLink { HistoryView(category: kind) } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 5) {
-                                    (last?.kind ?? kind).art(22)
-                                    Text("上次" + kind.categoryName).font(.subheadline.weight(.medium))
-                                    Spacer(minLength: 1)
-                                    Chevron()
-                                }
-                                if let last {
-                                    let value = reading(last)
-                                    let detail = caption(last)
-                                    Text(value).font(.system(.title2, design: .rounded, weight: .bold)).monospacedDigit()
-                                        .lineLimit(type.isAccessibilitySize || last.kind == .sleep ? nil : 1)
-                                        .minimumScaleFactor(0.75)
-                                        .contentTransition(.numericText())
-                                        .animation(reduceMotion ? nil : SproutMotion.content, value: value)
-                                    ViewThatFits(in: .horizontal) {
-                                        if last.kind == .stool { Text(detail).fixedSize() }
-                                        Text(last.kind == .stool ? last.date.time : detail)
-                                    }
-                                    .foregroundStyle(Color.sub).font(.footnote).monospacedDigit()
-                                    .accessibilityLabel(detail)
-                                } else {
-                                    Text("还没有记录").foregroundStyle(Color.sub).font(.body).frame(minHeight: readingHeight)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 12)
-                            .contentShape(Rectangle())
-                        }.accessibilityElement(children: .combine).accessibilityHint("查看" + kind.categoryName + "历史")
+        let feeding = store.book.logs.first { $0.kind.category == .bottle }
+        let kinds: [LogKind] = [.sleep, .stool, .weight]
+        let latest = kinds.compactMap { kind in store.book.logs.first { $0.kind == kind } }
+        let rows = type >= .xLarge || latest.contains { !Calendar.current.isDate($0.moment, equalTo: now, toGranularity: .year) }
+        let layout = rows ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+        VStack(spacing: 12) {
+            NavigationLink { HistoryView(category: .bottle) } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("上次喂养").font(.headline)
+                        Spacer()
+                        Image(systemName: "arrow.up.right").font(.subheadline.bold()).accessibilityHidden(true)
+                    }
+                    if let feeding {
+                        Reading(value: feeding.date.ago(now)).monospacedDigit()
+                            .lineLimit(type.isAccessibilitySize ? nil : 1).frame(minHeight: readingHeight)
+                        Text("\(feeding.date.time)  ·  \(feeding.kind.rawValue) \(feeding.summary)")
+                            .font(.subheadline.weight(.semibold)).monospacedDigit()
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("还没有记录").font(.title.bold()).padding(.vertical, 12)
+                        Text("奶瓶和亲喂都会记在这里。").font(.subheadline)
                     }
                 }
-            }
+                .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, type >= .xxLarge ? 72 : 40)
+                .background(alignment: .bottom) { Hills(onOrange: true).frame(height: 72) }
+                .page(.sun).contentShape(Rectangle())
+            }.accessibilityElement(children: .combine).accessibilityHint("查看喂养历史")
+            layout {
+                ForEach(kinds) { kind in
+                    let last = latest.first { $0.kind == kind }
+                    NavigationLink { HistoryView(category: kind) } label: {
+                        let title = HStack(spacing: 4) {
+                            Text("上次" + kind.rawValue).font(.footnote.weight(.semibold))
+                            Chevron()
+                        }.foregroundStyle(Color.ink.opacity(0.72))
+                        let value = VStack(alignment: .leading, spacing: 4) {
+                            if let last {
+                                Text(reading(last)).font(.system(.headline, design: .rounded, weight: .bold))
+                                    .lineLimit(rows || kind == .sleep ? nil : 1).minimumScaleFactor(0.75)
+                                let detail = caption(last)
+                                ViewThatFits(in: .horizontal) {
+                                    Text(detail).fixedSize()
+                                    Text(kind == .stool && !rows ? last.date.time : detail)
+                                }.font(.caption).monospacedDigit().foregroundStyle(Color.ink.opacity(0.65)).accessibilityLabel(detail)
+                            } else {
+                                Text("未记录").font(.callout).foregroundStyle(Color.ink.opacity(0.65))
+                            }
+                        }
+                        ViewThatFits(in: .horizontal) {
+                            if rows { HStack(spacing: 16) { title.fixedSize(); value.fixedSize() } }
+                            VStack(alignment: .leading, spacing: 4) { title; value }
+                        }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                    }.accessibilityElement(children: .combine).accessibilityHint("查看" + kind.categoryName + "历史")
+                }
+            }.padding(.horizontal, 16).padding(.vertical, compact ? 12 : 16).page()
         }
     }
+
     private func reading(_ item: CareLog) -> String {
         switch item.kind {
         case .weight: item.summary
         case .sleep: item.moment.day + " " + item.moment.time
-        default: item.date.ago(now)
+        default: item.date.ago(now).replacingOccurrences(of: " ", with: "")
         }
     }
     private func caption(_ item: CareLog) -> String {
         switch item.kind {
         case .weight: item.date.day + " " + item.date.time + " 测量"
-        case .stool: item.date.time + (item.detail.isEmpty ? "" : " · " + item.detail)
         case .sleep: "睡了 " + item.summary
-        default: item.date.time + " · " + item.kind.rawValue + " " + item.summary
+        default: item.date.time + (item.detail.isEmpty ? "" : " · " + item.detail)
         }
     }
 }
@@ -333,12 +302,12 @@ struct DayPicker: View {
         NavigationStack {
             ScrollView {
                 DatePicker("日期", selection: $day, in: ...Date.now, displayedComponents: .date)
-                    .datePickerStyle(.graphical).padding()
-            }.navigationTitle("选择日期").navigationBarTitleDisplayMode(.inline)
+                    .datePickerStyle(.graphical).padding().page().padding(20)
+            }.background(Color.paper).navigationTitle("选择日期").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                     ToolbarItem(placement: .confirmationAction) { Button("查看") { choose(day); dismiss() } }
                 }
-        }.presentationDetents([.height(470), .large])
+        }.presentationDetents([.height(490), .large])
     }
 }

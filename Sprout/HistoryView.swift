@@ -21,29 +21,23 @@ struct HistoryView: View {
         ScrollView {
             VStack(spacing: 14) {
                 HStack {
-                    Picker("范围", selection: $range) {
-                        Text("全部").tag(0); Text("近 7 天").tag(7); Text("近 30 天").tag(30)
-                        if day != nil { Text("单日").tag(1) }
-                    }.pickerStyle(.segmented).onChange(of: range) { if range != 1 { day = nil } }
-                    Button { calendar = true } label: { Image(systemName: "calendar").frame(width: 44, height: 44) }.accessibilityLabel("选择日期")
+                    let ranges = [(0, "全部"), (7, "近 7 天"), (30, "近 30 天")]
+                    Segments(selection: $range, options: day == nil ? ranges : ranges + [(1, "单日")])
+                        .onChange(of: range) { if range != 1 { day = nil } }
+                    Button { calendar = true } label: { Image(systemName: "calendar").circleButton() }.accessibilityLabel("选择日期")
                 }
                 if let day { Text(day.label("yyyy年M月d日 EEEE")).font(.headline) }
                 if category.category == .bottle {
-                    Picker("喂养方式", selection: $feeding) {
-                        Text("全部喂养").tag(nil as LogKind?); Text("奶瓶").tag(LogKind.bottle as LogKind?); Text("亲喂").tag(LogKind.nurse as LogKind?)
-                    }.pickerStyle(.segmented)
+                    Segments(selection: $feeding, options: [(nil, "全部喂养"), (.bottle, "奶瓶"), (.nurse, "亲喂")])
                 }
                 if logs.isEmpty {
                     category.art(68).padding(.top, 38)
                     Text(range == 0 ? "还没有\(category.categoryName)记录" : "该时间段没有记录").font(.headline)
                     addButton
                 } else {
-                    LazyVStack(spacing: 0) {
-                        ForEach(logs) { log in
-                            LogRow(log: log)
-                            if log.id != logs.last?.id { Divider() }
-                        }
-                    }.padding(.horizontal, 16).page()
+                    LazyVStack(spacing: 10) {
+                        ForEach(logs) { log in LogRow(log: log) }
+                    }
                 }
             }.padding(.horizontal, 20).padding(.bottom, 20)
         }.background(Color.paper).navigationTitle(category.categoryName + "历史").navigationBarTitleDisplayMode(.inline)
@@ -60,35 +54,40 @@ struct HistoryView: View {
 
 struct LogRow: View {
     let log: CareLog
+    var diaryDay: Date?
     @Environment(\.dynamicTypeSize) private var type
+
+    private var detail: String {
+        guard let end = log.end else { return log.kind == .stool ? "" : log.detail }
+        let day = diaryDay ?? log.date
+        let startDay = Calendar.current.isDate(log.date, inSameDayAs: day) ? "" : log.date.day + "开始，"
+        let endDay = Calendar.current.isDate(end, inSameDayAs: day) ? "" : end.day + " "
+        return startDay + "至 " + endDay + end.time
+    }
 
     var body: some View {
         let stacked = type >= .xxLarge
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
-        NavigationLink { DetailView(id: log.id, showHistory: false) } label: {
+        NavigationLink { DetailView(id: log.id, showHistory: diaryDay != nil) } label: {
             HStack(spacing: 10) {
                 layout {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(log.date.day).font(.caption).foregroundStyle(Color.sub)
-                        Text(log.date.time).font(.subheadline.weight(.medium)).monospacedDigit()
-                    }.frame(minWidth: 48, alignment: .leading)
+                        if diaryDay == nil { Text(log.date.day).font(.caption).foregroundStyle(Color.sub) }
+                        Text(log.date.time).font(.system(.subheadline, design: .rounded, weight: .semibold)).monospacedDigit()
+                    }.frame(minWidth: 46, alignment: .leading)
                     HStack(spacing: 10) {
-                        log.kind.art(29)
+                        log.kind.art(44)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(log.kind.rawValue).font(.body.weight(.medium))
-                            if let end = log.end {
-                                Text("至 " + (Calendar.current.isDate(end, inSameDayAs: log.date) ? "" : end.day + " ") + end.time).font(.caption).foregroundStyle(Color.sub)
-                            } else if !log.detail.isEmpty && log.kind != .stool {
-                                Text(log.detail).font(.caption).foregroundStyle(Color.sub)
-                            }
+                            Text(log.kind.rawValue).font(.headline).fixedSize()
+                            if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(Color.sub) }
                         }
                     }
-                    if !stacked { Spacer(minLength: 1) }
+                    if !stacked { Spacer(minLength: 0) }
                     Text(log.summary).font(.subheadline.weight(.semibold)).monospacedDigit()
-                        .multilineTextAlignment(stacked ? .leading : .trailing).lineLimit(stacked ? nil : 2)
+                        .multilineTextAlignment(stacked ? .leading : .trailing)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Chevron()
-            }.foregroundStyle(Color.ink).padding(.vertical, 10).frame(minHeight: 64).contentShape(Rectangle())
+            }.foregroundStyle(Color.ink).padding(.horizontal, 16).padding(.vertical, 14).page().contentShape(Rectangle())
         }.buttonStyle(Press()).accessibilityElement(children: .combine)
     }
 }
@@ -106,8 +105,12 @@ struct DetailView: View {
         if let log = store.book.logs.first(where: { $0.id == id }) {
             ScrollView {
                 VStack(spacing: 18) {
-                    log.kind.art(72).padding(12).background(log.kind.wash, in: RoundedRectangle(cornerRadius: 28))
-                    Text(log.summary).font(.title.bold())
+                    HStack(spacing: 14) {
+                        log.kind.art(68)
+                        if log.kind == .stool { Text(log.summary).font(.title2.bold()) }
+                        else { Reading(value: log.summary) }
+                        Spacer(minLength: 0)
+                    }.foregroundStyle(Color.ink).padding(.vertical, 8)
                     VStack(spacing: 16) {
                         LabeledContent(log.end == nil ? "时间" : "开始", value: log.date.label("yyyy年M月d日 HH:mm"))
                         if let end = log.end { LabeledContent("结束", value: end.label("yyyy年M月d日 HH:mm")) }
@@ -118,16 +121,16 @@ struct DetailView: View {
                             LabeledContent("上次修改", value: revision.updatedBy)
                         }
                         if showHistory {
-                            Divider()
                             NavigationLink { HistoryView(category: log.kind.category) } label: {
                                 HStack { Text("查看" + log.kind.categoryName + "历史"); Spacer(); Chevron() }.frame(minHeight: 44)
                             }
                         }
-                    }.padding(18).page()
-                    Button { copy = false; editing = true } label: { Text("编辑记录").primaryAction() }.buttonStyle(Press())
+                    }.foregroundStyle(Color.ink, Color.sub).padding(18).page()
                     Button("复制为新记录") { copy = true; editing = true }.frame(minHeight: 44)
                     Button("删除记录", role: .destructive) { delete = true }.frame(minHeight: 44)
-                }.padding(20)
+                }.padding(20).padding(.bottom, 32)
+            }.safeAreaInset(edge: .bottom, spacing: 0) {
+                Button { copy = false; editing = true } label: { Text("编辑记录").primaryAction() }.buttonStyle(Press()).bottomBar()
             }.background(Color.paper).navigationTitle(log.kind.rawValue + "详情").navigationBarTitleDisplayMode(.inline)
                 .sheet(isPresented: $editing) { LogEditor(kind: log.kind, original: log, copy: copy) }
                 .confirmationDialog("删除 \(log.date.day) \(log.date.time) 的\(log.kind.rawValue)记录？\(store.book.sync.active ? "同步后所有家庭成员都将看不到此记录。" : "")", isPresented: $delete, titleVisibility: .visible) {
