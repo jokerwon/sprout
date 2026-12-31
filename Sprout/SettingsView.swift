@@ -16,8 +16,8 @@ struct SettingsLabel: View {
                     .background(color.opacity(0.25), in: Circle()).accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline).foregroundStyle(Color.ink)
-                if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(Color.sub) }
+                Text(title).font(.custom("LXGW975YuanSC-700W", size: 17, relativeTo: .headline)).foregroundStyle(Color.ink)
+                if !detail.isEmpty { Text(detail).font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)).foregroundStyle(Color.sub) }
             }
             Spacer(minLength: 0)
             if showsChevron { Chevron() }
@@ -43,14 +43,14 @@ struct SettingsView: View {
             VStack(spacing: 20) {
                 Button { edit = true } label: {
                     VStack(spacing: 0) {
-                        Hills().frame(height: 108).background(Color.peach.opacity(0.23)).background(Color.paper)
+                        Hills().frame(height: 108)
                         HStack {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(profile.nickname).pageTitle()
-                                Text(profile.birthDate.label("yyyy年M月d日出生")).font(.footnote).foregroundStyle(Color.sub)
+                                Text(profile.birthDate.label("yyyy年M月d日出生")).font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)).foregroundStyle(Color.sub)
                             }
                             Spacer()
-                            Text("编辑").font(.subheadline.weight(.semibold)).padding(.horizontal, 16)
+                            Text("编辑").font(.custom("LXGW975YuanSC-700W", size: 15, relativeTo: .subheadline)).padding(.horizontal, 16)
                                 .padding(.vertical, 9).background(Color.paper, in: Capsule()).fixedSize()
                         }.padding(20)
                     }.multilineTextAlignment(.leading).page().contentShape(Rectangle())
@@ -58,7 +58,7 @@ struct SettingsView: View {
                 VStack(spacing: 16) {
                     NavigationLink { AccountSettingsView() } label: {
                         SettingsLabel(icon: "person.crop.circle", title: "账号与同步",
-                                      detail: "\(store.accountName ?? "未登录") · \(store.syncSummary)", color: .sky)
+                                      detail: "\(store.accountName ?? "未登录") · \(store.syncSummary)", color: .apricot)
                     }
                     NavigationLink { FamilyView() } label: {
                         SettingsLabel(icon: "person.2.fill", title: "家庭共享", detail: familySummary)
@@ -70,9 +70,9 @@ struct SettingsView: View {
                         SettingsLabel(icon: "hand.raised", title: "隐私与使用说明", color: .lavender)
                     }
                 }.padding(18).page()
-                HStack {
-                    Sunrise().frame(width: 40, height: 20)
-                    Text("稚芽").font(.footnote.weight(.medium)).foregroundStyle(Color.sub)
+                HStack(spacing: 6) {
+                    Image(decorative: "Logo").resizable().scaledToFit().frame(width: 26, height: 24)
+                    Text("稚芽").font(.custom("LXGW975YuanSC-700W", size: 16, relativeTo: .callout)).foregroundStyle(Color.actionInk)
                 }.accessibilityHidden(true)
             }.padding(20).buttonStyle(Press())
         }.background(Color.paper).navigationTitle("设置").navigationBarTitleDisplayMode(.inline)

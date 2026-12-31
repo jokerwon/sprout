@@ -28,7 +28,7 @@ private struct PersonalArchiveView: View {
                 ForEach(personal.logs) { log in
                     VStack(alignment: .leading) {
                         Text("\(log.date.label("yyyy-MM-dd HH:mm")) · \(log.kind.rawValue)")
-                        Text(log.summary).font(.footnote).foregroundStyle(Color.sub)
+                        Text(log.summary).font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)).foregroundStyle(Color.sub)
                         if !log.note.isEmpty { Text(log.note) }
                     }
                 }
@@ -79,7 +79,7 @@ struct AccountSettingsView: View {
             Section {
                 Text(store.syncSummary)
                 if sync.active && !store.needsLogin {
-                    if !store.syncMessage.isEmpty && store.syncSummary != store.syncMessage { Text(store.syncMessage).font(.footnote) }
+                    if !store.syncMessage.isEmpty && store.syncSummary != store.syncMessage { Text(store.syncMessage).font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)) }
                     Button("立即同步") { Task { await store.syncNow() } }.disabled(store.syncing)
                 }
                 if sync.familyID == nil || (sync.active && sync.familyKind == .shared) {
@@ -129,7 +129,7 @@ struct FamilyView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Label(store.syncSummary, systemImage: "internaldrive").heading()
                         Text("原有记录仍可查看和导出。新记录只保存在这台设备上，不会上传到其他家庭。")
-                            .font(.subheadline).lineSpacing(4).foregroundStyle(Color.sub)
+                            .font(.custom("LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline)).lineSpacing(4).foregroundStyle(Color.sub)
                     }.padding(.vertical, 4)
                     Button("继续本机记录") { dismiss() }
                     Button("切换档案") { flow = .choose }
@@ -148,7 +148,7 @@ struct FamilyView: View {
                             Text(member == sync.memberID ? "\(member)（我）" : member).foregroundStyle(Color.ink)
                             Spacer(minLength: 8)
                             if member == sync.owner {
-                                Text("创建者").font(.footnote.weight(.medium)).foregroundStyle(Color.ink)
+                                Text("创建者").font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)).foregroundStyle(Color.ink)
                                     .padding(.horizontal, 10).padding(.vertical, 4).background(Color.paper, in: Capsule()).fixedSize()
                             } else if owner && !store.needsLogin {
                                 EndSharingButton(action: "remove", title: "移除", member: member)
@@ -177,9 +177,9 @@ struct FamilyView: View {
                             Sunrise().frame(width: 112, height: 56).padding([.leading, .top], 20)
                         }
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("和家人一起记录").font(.title2.bold()).foregroundStyle(Color.ink)
+                            Text("和家人一起记录").font(.custom("LXGW975YuanSC-700W", size: 22, relativeTo: .title2)).foregroundStyle(Color.ink)
                             Text("宝宝几点喝了奶、睡了多久，家人都能查看和记录。")
-                                .font(.subheadline).lineSpacing(4).foregroundStyle(Color.sub)
+                                .font(.custom("LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline)).lineSpacing(4).foregroundStyle(Color.sub)
                             Button { flow = .invite } label: {
                                 Text("邀请家人").primaryAction()
                             }.buttonStyle(Press()).padding(.top, 8)
@@ -247,14 +247,14 @@ struct InvitationView: View {
         NavigationStack {
             if let code = store.invitation {
                 VStack(spacing: 20) {
-                    Text("一起记录\(store.book.profile?.nickname ?? "宝宝")的日常").font(.title2.bold())
+                    Text("一起记录\(store.book.profile?.nickname ?? "宝宝")的日常").font(.custom("LXGW975YuanSC-700W", size: 22, relativeTo: .title2))
                     Text(code).font(.largeTitle.monospaced().bold()).textSelection(.enabled)
                     Button(copied ? "已复制" : "复制邀请码") { UIPasteboard.general.string = code; copied = true }
                     ShareLink(item: "打开稚芽，选择“加入家庭”，使用自己的账号加入。\n邀请码：\(code)\n服务器：\(store.book.sync.endpoint ?? "")") {
                         Label("分享邀请", systemImage: "square.and.arrow.up").primaryAction()
                     }
                     Text("邀请码仅可使用一次，请只分享给信任的家人。重新生成后旧码失效。")
-                        .font(.footnote).foregroundStyle(Color.sub)
+                        .font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)).foregroundStyle(Color.sub)
                 }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.paper).navigationTitle("邀请家人")
                     .toolbar { Button("完成") { dismiss() } }
             }

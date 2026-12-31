@@ -15,7 +15,7 @@ struct SproutApp: App {
                 #endif
             }
             .environment(store).environment(\.locale, Locale(identifier: "zh_CN"))
-            .fontDesign(.rounded).tint(.ink).preferredColorScheme(.light)
+            .font(.custom("LXGW975YuanSC-400W", size: 17, relativeTo: .body)).tint(.ink).preferredColorScheme(.light)
         }
     }
 
@@ -51,7 +51,7 @@ struct RootView: View {
         }
         .padding(.vertical, 7).frame(maxWidth: type.isAccessibilitySize ? .infinity : 280)
         .accessibilityElement(children: .contain).accessibilityAddTraits(.isTabBar)
-        .background { Capsule().fill(.white).shadow(color: .warmShadow, radius: 24, y: 8) }
+        .background { Capsule().fill(.white).shadow(color: .surfaceShadow, radius: 24, y: 8) }
         .bottomBar()
     }
 
@@ -62,8 +62,8 @@ struct RootView: View {
                 if !type.isAccessibilitySize {
                     Image(systemName: selected ? icon + ".fill" : icon).font(.headline).accessibilityHidden(true)
                 }
-                Text(title).font(.caption.weight(selected ? .bold : .medium))
-                Circle().fill(selected ? Color.sun : .clear).frame(width: 6, height: 6)
+                Text(title).font(.custom(selected ? "LXGW975YuanSC-700W" : "LXGW975YuanSC-400W", size: 12, relativeTo: .caption))
+                Circle().fill(selected ? Color.action : .clear).frame(width: 6, height: 6)
             }
             .foregroundStyle(selected ? Color.ink : .sub)
             .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
@@ -84,7 +84,7 @@ struct RootView: View {
         .overlay(alignment: .top) {
             ZStack {
                 if let message = store.notice {
-                    Label(message, systemImage: "checkmark.circle.fill").font(.subheadline.bold())
+                    Label(message, systemImage: "checkmark.circle.fill").font(.custom("LXGW975YuanSC-700W", size: 15, relativeTo: .subheadline))
                         .foregroundStyle(.white).padding(.horizontal, 18).padding(.vertical, 11)
                         .background(Color.ink, in: Capsule())
                         .transition(.opacity.combined(with: .offset(y: -10)))

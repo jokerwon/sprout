@@ -29,7 +29,7 @@ struct ProfileView: View {
                         VStack(alignment: .leading, spacing: 9) {
                             Text("从认识宝宝开始").pageTitle()
                             Text("记下每一次喂奶、排便、睡眠和称重。\n下次想知道是什么时候，翻开就能看见。")
-                                .font(.subheadline).lineSpacing(4).foregroundStyle(Color.sub).fixedSize(horizontal: false, vertical: true)
+                                .font(.custom("LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline)).lineSpacing(4).foregroundStyle(Color.sub).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     VStack(spacing: 0) {
@@ -40,7 +40,7 @@ struct ProfileView: View {
                         }.frame(minHeight: 60)
                         DatePicker("出生日期", selection: $birthDate, in: ...Date.now, displayedComponents: .date).frame(minHeight: 62)
                     }.padding(.horizontal, 18).page()
-                    if !error.isEmpty { Text(error).font(.callout).foregroundStyle(.red) }
+                    if !error.isEmpty { Text(error).font(.custom("LXGW975YuanSC-400W", size: 16, relativeTo: .callout)).foregroundStyle(.red) }
                     if profile == nil {
                         Button { showPrivacy = true } label: {
                             HStack(alignment: .top, spacing: 9) {
@@ -48,7 +48,7 @@ struct ProfileView: View {
                                 Text("个人模式无需注册，记录保存在本机。\n稚芽只记录事实，不做医疗判断。")
                                     .multilineTextAlignment(.leading).lineSpacing(4)
                                 Spacer(); Chevron()
-                            }.font(.footnote).foregroundStyle(Color.sub).frame(minHeight: 44).contentShape(Rectangle())
+                            }.font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)).foregroundStyle(Color.sub).frame(minHeight: 44).contentShape(Rectangle())
                         }.buttonStyle(Press()).accessibilityHint("查看隐私说明")
                     }
                     Button { save() } label: { Text(profile == nil ? "开始记录" : "保存修改").primaryAction() }.buttonStyle(Press())

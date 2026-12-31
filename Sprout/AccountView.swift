@@ -93,7 +93,7 @@ struct AccountView: View {
                         Button { run { try await select(item) } } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item.title)
-                                Text(item.id == sync.familyID ? "当前档案" : "创建者：\(item.owner) · \(item.id.suffix(6))").font(.footnote).foregroundStyle(Color.sub)
+                                Text(item.id == sync.familyID ? "当前档案" : "创建者：\(item.owner) · \(item.id.suffix(6))").font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)).foregroundStyle(Color.sub)
                             }
                         }
                     }
@@ -122,18 +122,18 @@ struct AccountView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(step == .login ? "欢迎回来" : title).pageTitle()
                         Text(step == .recover ? "重置后，所有设备都需要重新登录。" : "登录或注册不会自动上传本机记录。")
-                            .font(.subheadline).foregroundStyle(Color.sub)
+                            .font(.custom("LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline)).foregroundStyle(Color.sub)
                     }
                     VStack(alignment: .leading, spacing: 12) {
                         credentialFields
-                        Label("仅使用你信任的服务器。", systemImage: "lock.fill").font(.footnote).foregroundStyle(Color.sub)
+                        Label("仅使用你信任的服务器。", systemImage: "lock.fill").font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)).foregroundStyle(Color.sub)
                         if !message.isEmpty { Text(message).foregroundStyle(Color.ink) }
                         if !errorText.isEmpty { Label(errorText, systemImage: "exclamationmark.circle").foregroundStyle(Color.ink) }
-                    }.font(.callout)
+                    }.font(.custom("LXGW975YuanSC-400W", size: 16, relativeTo: .callout))
                     VStack(spacing: 4) {
                         Button { focusedField = nil; run { try await submit() } } label: {
                             HStack {
-                                if busy { ProgressView().tint(.white) }
+                                if busy { ProgressView().tint(.actionInk) }
                                 Text(busy ? "正在处理…" : title)
                             }.primaryAction()
                         }.buttonStyle(Press())
@@ -177,7 +177,7 @@ struct AccountView: View {
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 12))
         return VStack(spacing: 0) {
             layout {
-                Text(label).font(.callout.weight(.medium)).frame(width: stacked ? nil : labelWidth, alignment: .leading)
+                Text(label).font(.custom("LXGW975YuanSC-400W", size: 16, relativeTo: .callout)).frame(width: stacked ? nil : labelWidth, alignment: .leading)
                     .foregroundStyle(focusedField == field ? Color.ink : Color.sub).accessibilityHidden(true)
                 input().frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .accessibilityLabel(label).focused($focusedField, equals: field)
@@ -197,7 +197,7 @@ struct AccountView: View {
             } else {
                 Button { change(.login) } label: { Text("返回登录").frame(minHeight: 44) }
             }
-        }.font(.subheadline.weight(.medium)).foregroundStyle(Color.ink)
+        }.font(.custom("LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline)).foregroundStyle(Color.ink)
     }
 
     private var serverLocked: Bool { sync.endpoint != nil || !owner.isEmpty }
@@ -218,7 +218,7 @@ struct AccountView: View {
         let switching = selected != nil || join
         let book = store.book
         Section {
-            Text(selected?.title ?? (join ? "加入 \(owner) 创建的家庭" : shared ? "与家人共享记录" : "仅自己可见的云端档案")).font(.headline)
+            Text(selected?.title ?? (join ? "加入 \(owner) 创建的家庭" : shared ? "与家人共享记录" : "仅自己可见的云端档案")).font(.custom("LXGW975YuanSC-700W", size: 17, relativeTo: .headline))
             Text("账号：\(user)")
             if let profile = book.profile {
                 Text("当前档案：\(profile.nickname) · \(book.logs.count) 条记录")

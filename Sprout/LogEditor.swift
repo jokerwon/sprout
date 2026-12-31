@@ -34,6 +34,9 @@ struct LogEditor: View {
         let target = day.flatMap { Calendar.current.date(bySettingHour: Calendar.current.component(.hour, from: now), minute: Calendar.current.component(.minute, from: now), second: 0, of: $0) } ?? now
         var draft = original ?? CareLog(kind: kind, date: target)
         if copy { draft.id = UUID(); draft.date = now; draft.created = now; draft.timeZone = TimeZone.current.identifier }
+        if kind == .bottle, original == nil || copy, !["母乳", "配方奶", "混合"].contains(draft.detail) {
+            draft.detail = UserDefaults.standard.string(forKey: "SproutLastMilk") ?? ""
+        }
         if kind == .sleep, original == nil || copy {
             draft.end = target
             draft.date = target.addingTimeInterval(-(original.map { $0.moment.timeIntervalSince($0.date) } ?? 3600))
@@ -73,7 +76,7 @@ struct LogEditor: View {
                     if !timed || timer != nil {
                         TextField("备注（选填）", text: $log.note, axis: .vertical).lineLimit(1...4).padding(16).page()
                     }
-                    if !error.isEmpty { Text(error).foregroundStyle(.red).font(.callout) }
+                    if !error.isEmpty { Text(error).foregroundStyle(.red).font(.custom("LXGW975YuanSC-400W", size: 16, relativeTo: .callout)) }
                 }.padding(20).padding(.bottom, 16).foregroundStyle(Color.ink)
             }
             .scrollDismissesKeyboard(.interactively).background(Color.paper)
@@ -130,7 +133,7 @@ struct LogEditor: View {
                 TextField("输入" + (kind == .bottle ? "奶量" : kind == .weight ? "体重" : "时长"), text: $number)
                     .keyboardType(kind == .weight ? .decimalPad : .numberPad).focused($keyboard)
                     .font(.system(.largeTitle, design: .rounded, weight: .bold)).monospacedDigit().multilineTextAlignment(.trailing).minimumScaleFactor(0.65)
-                Text(kind.unit).font(.headline).foregroundStyle(Color.sub)
+                Text(kind.unit).font(.custom("LXGW975YuanSC-700W", size: 17, relativeTo: .headline)).foregroundStyle(Color.sub)
             }
             if kind != .weight {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: type.isAccessibilitySize ? 2 : 4)) {
@@ -150,11 +153,11 @@ struct LogEditor: View {
         let stacked = type >= .xxLarge
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
         return layout {
-            Text(title).font(.subheadline).foregroundStyle(Color.sub)
+            Text(title).font(.custom("LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline)).foregroundStyle(Color.sub)
             if !stacked { Spacer(minLength: 0) }
             ForEach(options, id: \.self) { item in
                 Button { log.detail = log.detail == item ? "" : item } label: {
-                    Text(item).font(.subheadline.weight(.medium)).padding(.horizontal, 9).frame(minHeight: 44)
+                    Text(item).font(.custom("LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline)).padding(.horizontal, 9).frame(minHeight: 44)
                         .foregroundStyle(log.detail == item ? .white : Color.ink)
                         .background(log.detail == item ? Color.ink : .clear, in: Capsule())
                 }.accessibilityAddTraits(log.detail == item ? .isSelected : [])
@@ -219,6 +222,7 @@ struct LogEditor: View {
     private func submit() {
         guard !saving else { return }
         var entry = log
+        if kind == .bottle, ["母乳", "配方奶", "混合"].contains(entry.detail) { UserDefaults.standard.set(entry.detail, forKey: "SproutLastMilk") }
         if kind == .bottle || kind == .nurse || kind == .weight {
             let raw = number.replacingOccurrences(of: ",", with: ".")
             let limit = kind == .bottle ? 2000.0 : kind == .weight ? 100 : 1440

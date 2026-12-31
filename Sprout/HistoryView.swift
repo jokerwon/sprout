@@ -26,13 +26,13 @@ struct HistoryView: View {
                         .onChange(of: range) { if range != 1 { day = nil } }
                     Button { calendar = true } label: { Image(systemName: "calendar").circleButton() }.accessibilityLabel("选择日期")
                 }
-                if let day { Text(day.label("yyyy年M月d日 EEEE")).font(.headline) }
+                if let day { Text(day.label("yyyy年M月d日 EEEE")).font(.custom("LXGW975YuanSC-700W", size: 17, relativeTo: .headline)) }
                 if category.category == .bottle {
                     Segments(selection: $feeding, options: [(nil, "全部喂养"), (.bottle, "奶瓶"), (.nurse, "亲喂")])
                 }
                 if logs.isEmpty {
                     category.art(68).padding(.top, 38)
-                    Text(range == 0 ? "还没有\(category.categoryName)记录" : "该时间段没有记录").font(.headline)
+                    Text(range == 0 ? "还没有\(category.categoryName)记录" : "该时间段没有记录").font(.custom("LXGW975YuanSC-700W", size: 17, relativeTo: .headline))
                     addButton
                 } else {
                     LazyVStack(spacing: 10) {
@@ -72,14 +72,14 @@ struct LogRow: View {
             HStack(spacing: 10) {
                 layout {
                     VStack(alignment: .leading, spacing: 3) {
-                        if diaryDay == nil { Text(log.date.day).font(.caption).foregroundStyle(Color.sub) }
+                        if diaryDay == nil { Text(log.date.day).font(.custom("LXGW975YuanSC-400W", size: 12, relativeTo: .caption)).foregroundStyle(Color.sub) }
                         Text(log.date.time).font(.system(.subheadline, design: .rounded, weight: .semibold)).monospacedDigit()
                     }.frame(minWidth: 46, alignment: .leading)
                     HStack(spacing: 10) {
                         log.kind.art(44)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(log.kind.rawValue).font(.headline).fixedSize()
-                            if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(Color.sub) }
+                            Text(log.kind.rawValue).font(.custom("LXGW975YuanSC-700W", size: 17, relativeTo: .headline)).fixedSize()
+                            if !detail.isEmpty { Text(detail).font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)).foregroundStyle(Color.sub) }
                         }
                     }
                     if !stacked { Spacer(minLength: 0) }
@@ -107,7 +107,7 @@ struct DetailView: View {
                 VStack(spacing: 18) {
                     HStack(spacing: 14) {
                         log.kind.art(68)
-                        if log.kind == .stool { Text(log.summary).font(.title2.bold()) }
+                        if log.kind == .stool { Text(log.summary).font(.custom("LXGW975YuanSC-700W", size: 22, relativeTo: .title2)) }
                         else { Reading(value: log.summary) }
                         Spacer(minLength: 0)
                     }.foregroundStyle(Color.ink).padding(.vertical, 8)

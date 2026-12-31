@@ -37,19 +37,19 @@ struct RecordView: View {
                                 HStack(spacing: 10) {
                                     if !type.isAccessibilitySize { LogKind.sleep.art(44) }
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("睡眠计时").font(.subheadline.weight(.medium))
+                                        Text("睡眠计时").font(.custom("LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline))
                                         Text(start, style: .timer).font(.system(.title3, design: .rounded, weight: .bold))
                                             .monospacedDigit().minimumScaleFactor(0.75)
                                     }
                                     Spacer(minLength: 0)
-                                    Text("结束").font(.subheadline.bold())
+                                    Text("结束").font(.custom("LXGW975YuanSC-700W", size: 15, relativeTo: .subheadline))
                                         .padding(.horizontal, 14).padding(.vertical, 7).background(.white, in: Capsule())
                                 }.padding(.horizontal, 16).padding(.vertical, 10)
                                     .background(Color.lavender.opacity(0.22), in: RoundedRectangle(cornerRadius: 24))
                             }
                         }
                         VStack(alignment: .leading, spacing: compact ? 8 : 12) {
-                            Text("记一笔").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                            Text("记一笔").font(.custom("LXGW975YuanSC-700W", size: 20, relativeTo: .title3)).accessibilityAddTraits(.isHeader)
                             let columns = type.isAccessibilitySize ? 2 : type >= .xxLarge ? 3 : 5
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 12) {
                                 ForEach(LogKind.allCases) { kind in
@@ -97,7 +97,7 @@ struct RecordView: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { age; Text("·").accessibilityHidden(true); date }.fixedSize()
                     VStack(alignment: .leading, spacing: 4) { age; date }
-                }.font(.subheadline.weight(.medium)).foregroundStyle(Color.ink.opacity(0.68))
+                }.font(.custom("LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline)).foregroundStyle(Color.sub)
             }
             Spacer(minLength: 0)
             NavigationLink { SettingsView(profile: profile) } label: {
@@ -112,7 +112,7 @@ struct RecordView: View {
             Spacer(minLength: 4)
             Chevron()
         }
-        .font(.footnote.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 8)
+        .font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)).padding(.horizontal, 16).padding(.vertical, 8)
         .frame(minHeight: 44).background(.white, in: Capsule()).contentShape(Capsule())
     }
 
@@ -125,11 +125,12 @@ struct RecordView: View {
     private func diaryHeader(_ day: Date) -> some View {
         let sameYear = Calendar.current.isDate(day, equalTo: .now, toGranularity: .year)
         let title = Text(selected == nil || Calendar.current.isDateInYesterday(day) ? day.day + "记录" : "当日记录")
-            .font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            .font(.custom("LXGW975YuanSC-700W", size: 20, relativeTo: .title3)).accessibilityAddTraits(.isHeader)
         let dates = HStack(spacing: 0) {
             dayButton(-1, from: day)
             Button { calendar = true } label: {
                 Label(day.label(sameYear ? "MM月dd日" : "yyyy/MM/dd"), systemImage: "calendar")
+                    .font(.system(.footnote, design: .rounded, weight: .semibold))
                     .monospacedDigit().fixedSize().padding(.horizontal, 10).padding(.vertical, 7)
                     .background(.white, in: Capsule()).frame(minHeight: 44).contentShape(Rectangle())
             }.accessibilityLabel("选择日期，" + day.day)
@@ -144,7 +145,7 @@ struct RecordView: View {
                 HStack { title; Spacer(); today }
                 dates
             }
-        }.font(.footnote.weight(.semibold))
+        }.font(.custom("LXGW975YuanSC-700W", size: 13, relativeTo: .footnote))
     }
 
     private func dayButton(_ offset: Int, from day: Date) -> some View {
@@ -177,14 +178,14 @@ struct RecordView: View {
     @ViewBuilder private func diary(_ events: [CareLog], day: Date) -> some View {
         if events.isEmpty {
             VStack(spacing: 8) {
-                Text(day.day + "还没有" + (filter?.rawValue ?? "") + "记录").font(.headline)
+                Text(day.day + "还没有" + (filter?.rawValue ?? "") + "记录").font(.custom("LXGW975YuanSC-700W", size: 17, relativeTo: .headline))
                 if let filter {
                     Button { compose = filter } label: {
                         Label("添加" + filter.rawValue + "记录", systemImage: "plus")
-                            .font(.subheadline.bold()).padding(.horizontal, 16).frame(minHeight: 44).background(Color.paper, in: Capsule())
+                            .font(.custom("LXGW975YuanSC-700W", size: 15, relativeTo: .subheadline)).padding(.horizontal, 16).frame(minHeight: 44).background(Color.paper, in: Capsule())
                     }
                 } else {
-                    Text("点上面的图标，记下第一笔吧。").font(.subheadline).foregroundStyle(Color.sub)
+                    Text("点上面的图标，记下第一笔吧。").font(.custom("LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline)).foregroundStyle(Color.sub)
                 }
             }.multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(24).page()
         } else {
@@ -206,7 +207,7 @@ private struct Stamp: ButtonStyle {
                 .brightness(pressed ? -0.07 : 0)
                 .scaleEffect(pressed && !reduceMotion ? 0.9 : 1)
                 .animation(reduceMotion ? nil : pressed ? SproutMotion.press : SproutMotion.stampRelease, value: pressed)
-            configuration.label.font(.subheadline.weight(.medium))
+            configuration.label.font(.custom("LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline))
         }.frame(maxWidth: .infinity).contentShape(Rectangle())
     }
 }
@@ -228,7 +229,7 @@ private struct LatestPage: View {
             NavigationLink { HistoryView(category: .bottle) } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text("上次喂养").font(.headline)
+                        Text("上次喂养").font(.custom("LXGW975YuanSC-700W", size: 17, relativeTo: .headline))
                         Spacer()
                         Image(systemName: "arrow.up.right").font(.subheadline.bold()).accessibilityHidden(true)
                     }
@@ -239,22 +240,22 @@ private struct LatestPage: View {
                             .font(.subheadline.weight(.semibold)).monospacedDigit()
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
-                        Text("还没有记录").font(.title.bold()).padding(.vertical, 12)
-                        Text("奶瓶和亲喂都会记在这里。").font(.subheadline)
+                        Text("还没有记录").font(.custom("LXGW975YuanSC-700W", size: 28, relativeTo: .title)).padding(.vertical, 12)
+                        Text("奶瓶和亲喂都会记在这里。").font(.custom("LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline))
                     }
                 }
                 .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, type >= .xxLarge ? 72 : 40)
-                .background(alignment: .bottom) { Hills(onOrange: true).frame(height: 72) }
-                .page(.sun).contentShape(Rectangle())
+                .background(alignment: .bottom) { Hills(onFeedingCard: true).frame(height: 72) }
+                .page(.feedingCard).contentShape(Rectangle())
             }.accessibilityElement(children: .combine).accessibilityHint("查看喂养历史")
             layout {
                 ForEach(kinds) { kind in
                     let last = latest.first { $0.kind == kind }
                     NavigationLink { HistoryView(category: kind) } label: {
                         let title = HStack(spacing: 4) {
-                            Text("上次" + kind.rawValue).font(.footnote.weight(.semibold))
+                            Text("上次" + kind.rawValue).font(.custom("LXGW975YuanSC-700W", size: 13, relativeTo: .footnote))
                             Chevron()
-                        }.foregroundStyle(Color.ink.opacity(0.72))
+                        }.foregroundStyle(Color.sub)
                         let value = VStack(alignment: .leading, spacing: 4) {
                             if let last {
                                 Text(reading(last)).font(.system(.headline, design: .rounded, weight: .bold))
@@ -263,9 +264,9 @@ private struct LatestPage: View {
                                 ViewThatFits(in: .horizontal) {
                                     Text(detail).fixedSize()
                                     Text(kind == .stool && !rows ? last.date.time : detail)
-                                }.font(.caption).monospacedDigit().foregroundStyle(Color.ink.opacity(0.65)).accessibilityLabel(detail)
+                                }.font(.caption).monospacedDigit().foregroundStyle(Color.sub).accessibilityLabel(detail)
                             } else {
-                                Text("未记录").font(.callout).foregroundStyle(Color.ink.opacity(0.65))
+                                Text("未记录").font(.custom("LXGW975YuanSC-400W", size: 16, relativeTo: .callout)).foregroundStyle(Color.sub)
                             }
                         }
                         ViewThatFits(in: .horizontal) {

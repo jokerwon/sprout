@@ -4,18 +4,29 @@ extension Color {
     init(rgb: Int) {
         self.init(red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
     }
-    static let paper = Color(rgb: 0xFFF6EC)
-    static let ink = Color(rgb: 0x2D2620)
-    static let sub = Color(rgb: 0x857A70)
-    static let sun = Color(rgb: 0xFF7A1A)
-    static let action = Color(rgb: 0x0061EF)
-    static let gold = Color(rgb: 0xFFC93C)
-    static let peach = Color(rgb: 0xFFB38A)
+    static let paper = Color(rgb: 0xF1F8F4)
+    static let ink = Color(rgb: 0x35362C)
+    static let sub = Color(rgb: 0x656559)
+    static let surfaceShadow = Color(rgb: 0x264839).opacity(0.045)
+
+    static let action = Color(rgb: 0x54D499)
+    static let actionInk = Color(rgb: 0x103427)
+    static let feedingCard = Color(rgb: 0xD6F9E8)
+    static let chartBar = Color(rgb: 0x3C9C71)
+    static let chartHighlight = Color(rgb: 0x286C4F)
+
+    static let sun = Color(rgb: 0xFFBA55)
+    static let sunriseOuter = Color(rgb: 0xF9EBD1)
+    static let sunriseMiddle = Color(rgb: 0xFFDA9C)
+    static let hillLeft = Color(rgb: 0xF3D5AA)
+    static let hillRight = Color(rgb: 0x3EC487)
+    static let hillFront = Color(rgb: 0x8DE4A6)
+
+    static let apricot = Color(rgb: 0xFFE2B8)
     static let rose = Color(rgb: 0xF9A8B8)
+    static let peach = Color(rgb: 0xFFB38A)
     static let lavender = Color(rgb: 0xB7A6F2)
-    static let sky = Color(rgb: 0x8EC5F5)
     static let mint = Color(rgb: 0xA6DEC1)
-    static let warmShadow = Color(rgb: 0x7A4A1A).opacity(0.06)
 }
 
 enum SproutMotion {
@@ -36,7 +47,7 @@ extension LogKind {
     }
     var wash: Color {
         switch self {
-        case .bottle: .sky
+        case .bottle: .apricot
         case .nurse: .rose
         case .stool: .peach
         case .sleep: .lavender
@@ -44,24 +55,26 @@ extension LogKind {
         }
     }
     func art(_ size: CGFloat) -> some View {
-        Image(decorative: icon).resizable().scaledToFit().padding(size * 0.16)
+        let (inner, outer) = self == .bottle ? (0.5, 0.25) : (0.24, 0.14)
+        return Image(decorative: icon).resizable().scaledToFit().saturation(0.82).padding(size * 0.16)
             .frame(width: size, height: size)
-            .background(wash.opacity(0.45), in: Circle().inset(by: 5))
-            .background(wash.opacity(0.25), in: Circle())
+            .background(wash.opacity(inner), in: Circle().inset(by: 5))
+            .background(wash.opacity(outer), in: Circle())
     }
 }
 
 extension View {
     func page(_ fill: Color = .white) -> some View {
         clipShape(RoundedRectangle(cornerRadius: 24))
-            .background { RoundedRectangle(cornerRadius: 24).fill(fill).shadow(color: .warmShadow, radius: 24, y: 8) }
+            .background { RoundedRectangle(cornerRadius: 24).fill(fill).shadow(color: .surfaceShadow, radius: 24, y: 8) }
     }
     func pageTitle() -> some View {
-        modifier(PageTitle())
+        font(Font.custom("LXGW975YuanSC-700W", size: 32, relativeTo: .largeTitle)).tracking(-0.5)
+            .foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
     }
-    func heading() -> some View { font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader) }
+    func heading() -> some View { font(.custom("LXGW975YuanSC-700W", size: 17, relativeTo: .headline)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader) }
     func primaryAction() -> some View {
-        font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 54)
+        font(.custom("LXGW975YuanSC-700W", size: 17, relativeTo: .headline)).foregroundStyle(Color.actionInk).frame(maxWidth: .infinity, minHeight: 54)
             .background(Color.action, in: Capsule()).contentShape(Capsule())
     }
     func circleButton() -> some View {
@@ -69,7 +82,7 @@ extension View {
             .frame(width: 44, height: 44).background(.white, in: Circle()).contentShape(Circle())
     }
     func segment(_ selected: Bool) -> some View {
-        font(.subheadline.weight(selected ? .semibold : .regular))
+        font(.custom(selected ? "LXGW975YuanSC-700W" : "LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline))
             .padding(.horizontal, 6).padding(.vertical, 7).frame(minWidth: 44, maxWidth: .infinity)
             .foregroundStyle(selected ? .white : Color.sub)
             .background(selected ? Color.ink : .clear, in: Capsule())
@@ -85,14 +98,6 @@ extension View {
     }
     func saveAlert(_ failed: Binding<Bool>) -> some View {
         alert("暂时无法保存", isPresented: failed) { Button("好") {} } message: { Text("原来的数据没有改变，请重试。") }
-    }
-}
-
-private struct PageTitle: ViewModifier {
-    @ScaledMetric(relativeTo: .largeTitle) private var size = 32.0
-    func body(content: Content) -> some View {
-        content.font(.system(size: size, weight: .bold, design: .rounded)).tracking(-0.5)
-            .foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -151,33 +156,32 @@ struct Reading: View {
 struct Sunrise: View {
     var body: some View {
         Canvas { context, size in
-            for (scale, opacity) in [(1.0, 0.12), (0.76, 0.26), (0.52, 1.0)] {
+            for (scale, color) in [(1.0, Color.sunriseOuter), (0.76, .sunriseMiddle), (0.52, .sun)] {
                 let r = min(size.width / 2, size.height) * scale
                 let circle = CGRect(x: size.width / 2 - r, y: size.height - r, width: 2 * r, height: 2 * r)
-                context.fill(Path(ellipseIn: circle), with: .color(.sun.opacity(opacity)))
+                context.fill(Path(ellipseIn: circle), with: .color(color))
             }
         }.clipped().accessibilityHidden(true)
     }
 }
 
 struct Hills: View {
-    var onOrange = false
+    var onFeedingCard = false
 
     var body: some View {
         Canvas { context, size in
             let w = size.width, h = size.height
-            let sun: Color = onOrange ? .paper : .sun
-            let x = w * (onOrange ? 0.81 : 0.66)
-            for (scale, opacity) in [(0.49, 0.12), (0.37, 0.26), (0.26, 1.0)] {
+            let x = w * (onFeedingCard ? 0.81 : 0.66)
+            for (scale, opacity) in [(0.49, 0.20), (0.37, 0.29), (0.26, 1.0)] {
                 let r = h * scale
-                context.fill(Path(ellipseIn: CGRect(x: x - r, y: h * 0.58 - r, width: r * 2, height: r * 2)), with: .color(sun.opacity(opacity)))
+                context.fill(Path(ellipseIn: CGRect(x: x - r, y: h * 0.58 - r, width: r * 2, height: r * 2)), with: .color(.sun.opacity(opacity)))
             }
             func hill(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ color: Color) {
                 context.fill(Path(ellipseIn: CGRect(x: x * w, y: y * h, width: width * w, height: h)), with: .color(color))
             }
-            hill(-0.46, 0.56, 1.20, .peach)
-            hill(0.46, 0.65, 1.05, .rose)
-            hill(0.04, 0.81, 0.89, .gold)
+            hill(-0.46, 0.56, 1.20, .hillLeft)
+            hill(0.46, 0.65, 1.05, .hillRight)
+            hill(0.04, 0.81, 0.89, .hillFront)
         }.clipped().accessibilityHidden(true)
     }
 }

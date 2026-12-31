@@ -26,7 +26,7 @@ struct StatsView: View {
                         Button { selection = kind } label: {
                             VStack(spacing: 6) {
                                 kind.art(52).overlay { if kind == active { Circle().stroke(Color.ink, lineWidth: 2) } }
-                                Text(kind.rawValue).font(.subheadline.weight(active == kind ? .bold : .regular))
+                                Text(kind.rawValue).font(.custom(active == kind ? "LXGW975YuanSC-700W" : "LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline))
                             }.frame(maxWidth: .infinity).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -36,7 +36,7 @@ struct StatsView: View {
                 trend(active, logs: active == .sleep ? sleep : logs[active] ?? [], daily: daily, interval: interval)
                     .padding(20).page()
                 Text("只统计已记录的事件，未记录不等于没有发生。")
-                    .font(.footnote).foregroundStyle(Color.sub)
+                    .font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)).foregroundStyle(Color.sub)
                 Text("记录总览").heading()
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(metrics) { kind in
@@ -52,8 +52,8 @@ struct StatsView: View {
                             } label: {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text(kind.rawValue).font(.headline)
-                                        Text("\(count) 次").font(.footnote).foregroundStyle(Color.sub)
+                                        Text(kind.rawValue).font(.custom("LXGW975YuanSC-700W", size: 17, relativeTo: .headline))
+                                        Text("\(count) 次").font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)).foregroundStyle(Color.sub)
                                     }
                                     Spacer()
                                     Text(total(kind, items, interval)).font(.headline).multilineTextAlignment(.trailing)
@@ -80,7 +80,7 @@ struct StatsView: View {
                     Text(kind == .weight ? "最近体重" : kind == .bottle ? "累计瓶喂量" : "累计\(kind.rawValue)时长")
                     Spacer()
                     Text(kind == .weight ? latest.date.label("M月d日 HH:mm") : "共 \(logs.count) 条记录")
-                }.font(.subheadline).foregroundStyle(Color.sub)
+                }.font(.custom("LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline)).foregroundStyle(Color.sub)
                 Reading(value: kind == .weight ? latest.summary : total(kind, logs, interval))
                 Group {
                     if kind == .weight {
@@ -88,7 +88,7 @@ struct StatsView: View {
                     } else {
                         dailyChart(kind, logs: logs, daily: daily, interval: interval)
                     }
-                }.frame(height: 156).padding(.top, 4)
+                }.font(.system(.body, design: .rounded)).frame(height: 156).padding(.top, 4)
             }
         } else {
             VStack(spacing: 14) {
@@ -127,10 +127,10 @@ struct StatsView: View {
         let latest = buckets.keys.max()
         return VStack(alignment: .leading, spacing: 8) {
             Text(step == 1 ? "每日\(kind == .bottle ? "瓶喂量" : kind.rawValue + "时长") · \(unit)" : "每 \(step) 天合计 · \(unit)")
-                .font(.caption).foregroundStyle(Color.sub)
+                .font(.custom("LXGW975YuanSC-400W", size: 12, relativeTo: .caption)).foregroundStyle(Color.sub)
             Chart(buckets.keys.sorted(), id: \.self) { index in
                 BarMark(x: .value("日期", String(index)), y: .value(unit, buckets[index]!), width: count <= 7 ? .fixed(16) : .ratio(0.62))
-                    .cornerRadius(12).foregroundStyle(index == latest ? Color.sun : Color.sun.opacity(0.42))
+                    .cornerRadius(12).foregroundStyle(index == latest ? Color.chartHighlight : Color.chartBar)
                     .accessibilityLabel(cal.date(byAdding: .day, value: index * step, to: first)!.day)
                     .accessibilityValue("\(buckets[index]!.formatted(.number.precision(.fractionLength(0...2)))) \(unit)")
             }
@@ -164,7 +164,7 @@ struct StatsView: View {
                     .symbolSize(70)
             }
         }
-        .foregroundStyle(Color.sun)
+        .foregroundStyle(Color.chartHighlight)
         .chartXScale(domain: start...interval.end)
         .chartYScale(domain: .automatic(includesZero: false))
         .chartXAxis {
@@ -181,7 +181,7 @@ struct StatsView: View {
                 AxisValueLabel().foregroundStyle(Color.sub)
             }
         }
-        .chartYAxisLabel("kg")
+        .chartYAxisLabel { Text("kg").foregroundStyle(Color.sub) }
     }
 
     private func total(_ kind: LogKind, _ items: [CareLog], _ interval: DateInterval) -> String {
@@ -191,11 +191,11 @@ struct StatsView: View {
 
     private func addRow(_ kind: LogKind) -> some View {
         HStack {
-            Text(kind.rawValue).font(.headline)
+            Text(kind.rawValue).font(.custom("LXGW975YuanSC-700W", size: 17, relativeTo: .headline))
             Text("未记录").foregroundStyle(Color.sub)
             Spacer()
             Button("去记录") { compose = kind }.frame(minHeight: 44).foregroundStyle(Color.ink)
-        }.font(.subheadline).padding(.vertical, 6)
+        }.font(.custom("LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline)).padding(.vertical, 6)
     }
 
     @ViewBuilder private func sleepNotes(_ sleep: [CareLog], disputed: Bool, daily: [Date: Int]) -> some View {
@@ -209,29 +209,29 @@ struct StatsView: View {
                         LabeledContent(date.day, value: minutesText(daily[date]! / 60)).padding(.vertical, 6)
                     }
                     Text("跨夜按天拆分，次数只算在开始那天。未列出的日期未记录。")
-                }.font(.subheadline).padding(.bottom, 12)
+                }.font(.custom("LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline)).padding(.bottom, 12)
             }
-        }.font(.footnote).foregroundStyle(Color.sub)
+        }.font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)).foregroundStyle(Color.sub)
     }
 
     @ViewBuilder private func weightRows(_ last: CareLog, items: [CareLog]) -> some View {
         NavigationLink { DetailView(id: last.id) } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("最近体重").font(.headline)
-                    Text(last.date.label("M月d日 HH:mm")).font(.footnote).foregroundStyle(Color.sub)
+                    Text("最近体重").font(.custom("LXGW975YuanSC-700W", size: 17, relativeTo: .headline))
+                    Text(last.date.label("M月d日 HH:mm")).font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)).foregroundStyle(Color.sub)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
                     Text(last.summary).font(.headline)
                     if items.count > 1, let a = last.value, let b = items[1].value {
-                        Text("较上次 " + String(format: "%+.2f kg", a - b)).font(.footnote).foregroundStyle(Color.sub)
+                        Text("较上次 " + String(format: "%+.2f kg", a - b)).font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)).foregroundStyle(Color.sub)
                     }
                 }
                 Chevron()
             }.padding(.vertical, 14).contentShape(Rectangle())
         }.buttonStyle(Press())
-        if items.count == 1 { Text("目前只有一次测量").font(.subheadline) }
+        if items.count == 1 { Text("目前只有一次测量").font(.custom("LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline)) }
         ForEach(items.dropFirst().prefix(3)) { item in
             NavigationLink { DetailView(id: item.id, showHistory: false) } label: {
                 HStack {
@@ -244,6 +244,6 @@ struct StatsView: View {
         }
         NavigationLink("查看测量记录") { HistoryView(category: .weight, range: days) }
             .frame(minHeight: 44).foregroundStyle(Color.ink)
-        Text("仅记录测量值，不提供健康判断。").font(.footnote).foregroundStyle(Color.sub)
+        Text("仅记录测量值，不提供健康判断。").font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)).foregroundStyle(Color.sub)
     }
 }

@@ -92,7 +92,7 @@ struct ConflictList: View {
             }
             if remoteDeleted {
                 Text("远端已删除这条记录，不能恢复。本地内容仅供核对。")
-                    .font(.caption).foregroundStyle(Color.sub)
+                    .font(.custom("LXGW975YuanSC-400W", size: 12, relativeTo: .caption)).foregroundStyle(Color.sub)
                 choice("保持删除", destructive: true) {
                     ask(conflict, choice: Item(), label: "保留远端删除",
                         message: "远端已删除这条记录，确认后记录保持删除，本机编辑不会覆盖。",
@@ -125,7 +125,7 @@ struct ConflictList: View {
 
     private func choice(_ title: String, destructive: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(role: destructive ? .destructive : nil, action: action) {
-            Text(title).font(.subheadline.weight(.semibold))
+            Text(title).font(.custom("LXGW975YuanSC-700W", size: 15, relativeTo: .subheadline))
                 .foregroundStyle(destructive ? Color.red : Color.ink)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background((destructive ? Color.red.opacity(0.1) : Color.paper), in: Capsule())
@@ -166,7 +166,7 @@ struct ConflictList: View {
                 row.log.kind.art(28)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(rangeText(row.log)).font(.subheadline.weight(.medium)).monospacedDigit()
-                    Text("与 " + rangeText(row.other) + " 的睡眠重叠").font(.caption).foregroundStyle(Color.sub)
+                    Text("与 " + rangeText(row.other) + " 的睡眠重叠").font(.custom("LXGW975YuanSC-400W", size: 12, relativeTo: .caption)).foregroundStyle(Color.sub)
                 }
                 Spacer(minLength: 1)
                 Chevron()
@@ -186,11 +186,11 @@ private struct ConflictSide: View {
     var body: some View {
         let lines = ConflictText.lines(item)
         VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+            Text(title).font(.custom("LXGW975YuanSC-700W", size: 15, relativeTo: .subheadline)).foregroundStyle(Color.ink)
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                Text(line).font(.callout).foregroundStyle(Color.ink)
+                Text(line).font(.custom("LXGW975YuanSC-400W", size: 16, relativeTo: .callout)).foregroundStyle(Color.ink)
             }
-            Text(audit).font(.caption).foregroundStyle(Color.sub)
+            Text(audit).font(.custom("LXGW975YuanSC-400W", size: 12, relativeTo: .caption)).foregroundStyle(Color.sub)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
