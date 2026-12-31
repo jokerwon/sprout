@@ -22,57 +22,45 @@ struct ProfileView: View {
 
     var body: some View {
         NavigationStack {
-            GeometryReader { geo in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if profile == nil {
-                            Image(decorative: "Meadow").resizable().frame(height: geo.size.width * 0.62)
-                                .overlay(alignment: .leading) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text("稚芽").font(.system(size: 37, weight: .bold))
-                                        Text("S P R O U T").font(.caption.bold())
-                                    }.foregroundStyle(Color.ink).padding(.leading, 30)
-                                }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if profile == nil {
+                        Sunrise().frame(width: 136, height: 68)
+                        VStack(alignment: .leading, spacing: 9) {
+                            Text("从认识宝宝开始").pageTitle()
+                            Text("记下每一次喂奶、排便、睡眠和称重。\n下次想知道是什么时候，翻开就能看见。")
+                                .font(.custom("LXGW975YuanSC-400W", size: 15, relativeTo: .subheadline)).lineSpacing(4).foregroundStyle(Color.sub).fixedSize(horizontal: false, vertical: true)
                         }
-                        VStack(alignment: .leading, spacing: 22) {
-                            if profile == nil {
-                                VStack(alignment: .leading, spacing: 9) {
-                                    Text("从认识宝宝开始").font(.title.bold())
-                                    Text("记下每一次喂奶、排便、睡眠和称重。\n下次想知道是什么时候，翻开就能看见。")
-                                        .font(.subheadline).lineSpacing(4).foregroundStyle(Color.sub).fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                            VStack(spacing: 0) {
-                                HStack {
-                                    Text("宝宝昵称")
-                                    TextField("例如：小芽", text: $nickname).multilineTextAlignment(.trailing)
-                                        .focused($typing).submitLabel(.done).onSubmit { typing = false }
-                                }.frame(minHeight: 60)
-                                Divider()
-                                DatePicker("出生日期", selection: $birthDate, in: ...Date.now, displayedComponents: .date).frame(minHeight: 62)
-                            }.padding(.horizontal, 18).page(20)
-                            if !error.isEmpty { Text(error).font(.callout).foregroundStyle(.red) }
-                            if profile == nil {
-                                Button { showPrivacy = true } label: {
-                                    HStack(alignment: .top, spacing: 9) {
-                                        Image(systemName: "lock.fill").foregroundStyle(Color.leaf)
-                                        Text("个人模式无需注册，记录保存在本机。\n稚芽只记录事实，不做医疗判断。")
-                                            .multilineTextAlignment(.leading).lineSpacing(4)
-                                        Spacer(); Chevron()
-                                    }.font(.footnote).foregroundStyle(Color.sub).frame(minHeight: 44).contentShape(Rectangle())
-                                }.buttonStyle(Press()).accessibilityHint("查看隐私说明")
-                            }
-                            Button { save() } label: { Text(profile == nil ? "开始记录" : "保存修改").primaryAction() }.buttonStyle(Press())
-                            if profile == nil {
-                                RestoreButton().frame(maxWidth: .infinity, minHeight: 44)
-                                Button("收到邀请？加入家庭") { flow = .join }.frame(maxWidth: .infinity, minHeight: 44)
-                                Button(store.accountName == nil ? "已有账号？登录" : "查看云端档案") { flow = .login }
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                            }
-                        }.padding(.horizontal, 24).padding(.vertical, 28)
                     }
-                }.ignoresSafeArea(edges: profile == nil ? .top : []).scrollDismissesKeyboard(.interactively)
-            }.background(Color.paper).foregroundStyle(Color.ink)
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("宝宝昵称")
+                            TextField("例如：小芽", text: $nickname).multilineTextAlignment(.trailing)
+                                .focused($typing).submitLabel(.done).onSubmit { typing = false }
+                        }.frame(minHeight: 60)
+                        DatePicker("出生日期", selection: $birthDate, in: ...Date.now, displayedComponents: .date).frame(minHeight: 62)
+                    }.padding(.horizontal, 18).page()
+                    if !error.isEmpty { Text(error).font(.custom("LXGW975YuanSC-400W", size: 16, relativeTo: .callout)).foregroundStyle(.red) }
+                    if profile == nil {
+                        Button { showPrivacy = true } label: {
+                            HStack(alignment: .top, spacing: 9) {
+                                Image(systemName: "lock.fill").foregroundStyle(Color.ink)
+                                Text("个人模式无需注册，记录保存在本机。\n稚芽只记录事实，不做医疗判断。")
+                                    .multilineTextAlignment(.leading).lineSpacing(4)
+                                Spacer(); Chevron()
+                            }.font(.custom("LXGW975YuanSC-400W", size: 13, relativeTo: .footnote)).foregroundStyle(Color.sub).frame(minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(Press()).accessibilityHint("查看隐私说明")
+                    }
+                    Button { save() } label: { Text(profile == nil ? "开始记录" : "保存修改").primaryAction() }.buttonStyle(Press())
+                    if profile == nil {
+                        RestoreButton().frame(maxWidth: .infinity, minHeight: 44)
+                        Button("收到邀请？加入家庭") { flow = .join }.frame(maxWidth: .infinity, minHeight: 44)
+                        Button(store.accountName == nil ? "已有账号？登录" : "查看云端档案") { flow = .login }
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                }.padding(20)
+            }.scrollDismissesKeyboard(.interactively)
+                .background(Color.paper).foregroundStyle(Color.ink)
                 .navigationTitle(profile == nil ? "" : "宝宝档案").navigationBarTitleDisplayMode(.inline)
                 .toolbar(profile == nil ? .hidden : .visible, for: .navigationBar)
                 .toolbar {
